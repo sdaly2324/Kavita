@@ -242,6 +242,44 @@ public class BookServiceTests
     }
 
     [Fact]
+    public void ShouldReadInfoDictFromObjectStreamBehindPredictorXrefStream()
+    {
+        // qpdf/pikepdf/OCRmyPDF layout: a cross-reference stream encoded with /Predictor 12, and
+        // the Info dictionary stored compressed inside an /ObjStm (xref entry type 2).
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+        var document = Path.Join(testDirectory, "xref-stream-objstm.pdf");
+        var comicInfo = _bookService.GetComicInfo(document, out _);
+        Assert.NotNull(comicInfo);
+        Assert.Equal("Object Stream Title", comicInfo.Title);
+        Assert.Equal("Object Stream Author", comicInfo.Writer);
+    }
+
+    [Fact]
+    public void ShouldPreferNewestXrefTableAfterIncrementalUpdate()
+    {
+        // Classic xref table followed by an incremental update that rewrites the Info dictionary.
+        // The newest section must win over the /Prev section it supersedes.
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+        var document = Path.Join(testDirectory, "incremental-update.pdf");
+        var comicInfo = _bookService.GetComicInfo(document, out _);
+        Assert.NotNull(comicInfo);
+        Assert.Equal("Incremental Title", comicInfo.Title);
+        Assert.Equal("Updated Author", comicInfo.Writer);
+    }
+
+    [Fact]
+    public void ShouldIgnoreNullInfoDictValues()
+    {
+        // calibre writes "/Subject null /Trapped null"; a null value means "absent" (PDF 7.3.9).
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+        var document = Path.Join(testDirectory, "null-info-value.pdf");
+        var comicInfo = _bookService.GetComicInfo(document, out _);
+        Assert.NotNull(comicInfo);
+        Assert.Equal("Null Value Title", comicInfo.Title);
+        Assert.Equal("Null Value Author", comicInfo.Writer);
+    }
+
+    [Fact]
     public void SeriesFallBackToMetadataTitle()
     {
         var ds = new DirectoryService(Substitute.For<ILogger<DirectoryService>>(), new FileSystem());
