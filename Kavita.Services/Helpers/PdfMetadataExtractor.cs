@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -804,9 +805,16 @@ internal class PdfLexer(Stream stream)
 internal class PdfMetadataExtractor : IPdfMetadataExtractor
 {
     private readonly ILogger<IBookService> _logger;
-    private readonly PdfLexer _lexer;
+    private readonly PdfLexer _fileLexer;
+    // Normally _fileLexer; points at an in-memory copy of one object while that object, stored
+    // inside an object stream, is being parsed (see SeekToObject).
+    private PdfLexer _lexer;
     private readonly FileStream _stream;
     private readonly Dictionary<long, long> _objectOffsets = [];
+    // Objects stored inside object streams (xref stream entry type 2, PDF Spec 7.5.7):
+    // object number -> (object stream's object number, index within it).
+    private readonly Dictionary<long, (long Stream, long Index)> _compressedObjects = [];
+    private readonly Dictionary<long, (byte[] Data, long[] ObjNums, long[] Offsets)> _objectStreams = [];
     private readonly Dictionary<string, string> _metadata = [];
     private readonly Stack<MetadataRef> _metadataRef = new();
     private bool _disposed;
@@ -827,7 +835,8 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
     {
         _logger = logger;
         _stream = File.OpenRead(filename);
-        _lexer = new PdfLexer(_stream);
+        _fileLexer = new PdfLexer(_stream);
+        _lexer = _fileLexer;
 
         ReadObjectOffsets();
         ReadMetadata(filename);
@@ -906,9 +915,12 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
                 {
                     var inUse = _lexer.NextXRefEntry(out var offset, out var generation);
 
-                    if (inUse && offset > 0)
+                    // Sections are read newest first (startxref, then /Prev), so the first offset seen
+                    // for an object is the current one; an older section must not overwrite it
+                    // (incremental updates, PDF Spec 7.5.6). Same rule as the xref stream path.
+                    if (inUse && offset > 0 && !_compressedObjects.ContainsKey(obj))
                     {
-                        _objectOffsets[obj] = offset ;
+                        _objectOffsets.TryAdd(obj, offset);
                     }
                     // Free objects (inUse == false) are not stored in the dictionary
                 }
@@ -940,6 +952,8 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
         long length = -1;
         long size = -1;
         var deflate = false;
+        long predictor = 1;
+        long columns = 1;
         long prev = -1;
         long typeWidth = -1;
         long offsetWidth = -1;
@@ -1071,6 +1085,33 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
 
                     return true;
 
+                case "DecodeParms":
+                    // FlateDecode parameters (PDF Spec 7.4.4.4). qpdf, pikepdf and OCRmyPDF write
+                    // xref streams with /Predictor 12 (PNG Up); without undoing it every entry is garbage.
+                    if (value.Type != PdfLexer.TokenType.DictionaryStart)
+                    {
+                        return false;
+                    }
+
+                    ParseDictionaryBody(delegate(string parmKey, PdfLexer.Token parmValue)
+                    {
+                        if (parmValue.Type != PdfLexer.TokenType.Int) return false;
+
+                        switch (parmKey)
+                        {
+                            case "Predictor":
+                                predictor = (long)parmValue.Value;
+                                return true;
+                            case "Columns":
+                                columns = (long)parmValue.Value;
+                                return true;
+                            default:
+                                return true;
+                        }
+                    });
+
+                    return true;
+
                 case "Root":
                     if (value.Type != PdfLexer.TokenType.ObjectRef)
                     {
@@ -1104,6 +1145,11 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
         }
 
         var stream = _lexer.StreamObject((int)length, deflate);
+
+        if (predictor >= 10)
+        {
+            stream = UndoPngPredictor(stream, (int)columns);
+        }
 
         if (sections.Count == 0)
         {
@@ -1140,9 +1186,15 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
                     generation = (generation << 8) | (ushort)stream.ReadByte();
                 }
 
-                if (type == 1)
+                // Newest section first: whichever kind of entry is seen first for an object wins.
+                if (type == 1 && !_compressedObjects.ContainsKey(i))
                 {
                     _objectOffsets.TryAdd(i, offset);
+                }
+                else if (type == 2 && !_objectOffsets.ContainsKey(i))
+                {
+                    // Field 2 = object number of the object stream, field 3 = index within it
+                    _compressedObjects.TryAdd(i, (offset, generation));
                 }
             }
         }
@@ -1274,8 +1326,7 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
             return;
         }
 
-        _stream.Seek(_objectOffsets[infoObj], SeekOrigin.Begin);
-        _lexer.ResetBuffer();
+        SeekToObject(infoObj);
 
         var token = _lexer.NextToken();
 
@@ -1301,6 +1352,11 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
                     if (value.Type == PdfLexer.TokenType.ObjectRef) {
                         indirectObjects[key] = (long)value.Value;
                     }
+                    else if (value.Type == PdfLexer.TokenType.Keyword && (string)value.Value == "null")
+                    {
+                        // A null value is equivalent to the key being absent (PDF Spec 7.3.9).
+                        // calibre writes e.g. "/Subject null /Trapped null".
+                    }
                     else if (value.Type != PdfLexer.TokenType.String)
                     {
                         throw new PdfMetadataExtractorException("Expected string value");
@@ -1319,8 +1375,7 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
 
         // Resolve indirectly referenced values
         foreach(var key in indirectObjects.Keys) {
-            _stream.Seek(_objectOffsets[indirectObjects[key]], SeekOrigin.Begin);
-            _lexer.ResetBuffer();
+            SeekToObject(indirectObjects[key]);
 
             token = _lexer.NextToken();
 
@@ -1347,8 +1402,7 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
             return -1;
         }
 
-        _stream.Seek(_objectOffsets[rootObj], SeekOrigin.Begin);
-        _lexer.ResetBuffer();
+        SeekToObject(rootObj);
 
         var token = _lexer.NextToken();
 
@@ -1422,8 +1476,7 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
     {
         if (!HasObject(meta)) return;
 
-        _stream.Seek(_objectOffsets[meta], SeekOrigin.Begin);
-        _lexer.ResetBuffer();
+        SeekToObject(meta);
 
         var token = _lexer.NextToken();
 
@@ -1553,9 +1606,16 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
             throw new PdfMetadataExtractorException("Expected dictionary");
         }
 
+        ParseDictionaryBody(handler);
+    }
+
+    // Parses the entries of a dictionary whose opening "<<" has already been read,
+    // e.g. a nested dictionary value handed to a DictionaryHandler.
+    private void ParseDictionaryBody(DictionaryHandler handler)
+    {
         while (true)
         {
-            token = _lexer.NextToken();
+            var token = _lexer.NextToken();
 
             if (token.Type == PdfLexer.TokenType.DictionaryEnd)
             {
@@ -1665,7 +1725,207 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
 
     private bool HasObject(long objNum)
     {
-        return _objectOffsets.ContainsKey(objNum) && _objectOffsets[objNum] > 0;
+        return (_objectOffsets.ContainsKey(objNum) && _objectOffsets[objNum] > 0)
+               || _compressedObjects.ContainsKey(objNum);
+    }
+
+    /// <summary>
+    /// Position <see cref="_lexer"/> at the "N G obj" header of an object. An object stored inside an
+    /// object stream has no header of its own, so the lexer is pointed at an in-memory copy of it
+    /// wrapped as "N 0 obj ... endobj"; the existing parsers then work unchanged.
+    /// </summary>
+    private void SeekToObject(long objNum)
+    {
+        if (_objectOffsets.TryGetValue(objNum, out var offset) && offset > 0)
+        {
+            _lexer = _fileLexer;
+            _stream.Seek(offset, SeekOrigin.Begin);
+            _lexer.ResetBuffer();
+            return;
+        }
+
+        if (!_compressedObjects.TryGetValue(objNum, out var location))
+        {
+            throw new PdfMetadataExtractorException($"Object {objNum} not found");
+        }
+
+        var (data, objNums, offsets) = LoadObjectStream(location.Stream);
+        var index = (int)location.Index;
+
+        if (index >= objNums.Length || objNums[index] != objNum)
+        {
+            index = Array.IndexOf(objNums, objNum);
+        }
+
+        if (index < 0)
+        {
+            throw new PdfMetadataExtractorException($"Object {objNum} not in object stream {location.Stream}");
+        }
+
+        var start = (int)offsets[index];
+        var end = index + 1 < offsets.Length ? (int)offsets[index + 1] : data.Length;
+
+        var wrapped = new MemoryStream();
+        wrapped.Write(Encoding.ASCII.GetBytes($"{objNum} 0 obj\n"));
+        wrapped.Write(data, start, end - start);
+        wrapped.Write("\nendobj\n"u8);
+        wrapped.Seek(0, SeekOrigin.Begin);
+
+        _lexer = new PdfLexer(wrapped);
+    }
+
+    /// <summary>
+    /// Decode an object stream (PDF Spec 7.5.7) once: its data, and for each object it holds the
+    /// object number and the offset of the object's bytes within the data.
+    /// </summary>
+    private (byte[] Data, long[] ObjNums, long[] Offsets) LoadObjectStream(long streamObj)
+    {
+        if (_objectStreams.TryGetValue(streamObj, out var cached))
+        {
+            return cached;
+        }
+
+        if (!_objectOffsets.TryGetValue(streamObj, out var offset) || offset <= 0)
+        {
+            throw new PdfMetadataExtractorException($"Object stream {streamObj} not found");
+        }
+
+        SeekToObject(streamObj);
+
+        var token = _lexer.NextToken();
+
+        if (token.Type != PdfLexer.TokenType.ObjectStart)
+        {
+            throw new PdfMetadataExtractorException("Expected object header");
+        }
+
+        long count = -1;
+        long first = -1;
+        long length = -1;
+        var deflate = false;
+
+        ParseDictionary(delegate(string key, PdfLexer.Token value)
+        {
+            switch (key)
+            {
+                case "N" when value.Type == PdfLexer.TokenType.Int:
+                    count = (long)value.Value;
+                    return true;
+                case "First" when value.Type == PdfLexer.TokenType.Int:
+                    first = (long)value.Value;
+                    return true;
+                case "Length" when value.Type == PdfLexer.TokenType.Int:
+                    length = (long)value.Value;
+                    return true;
+                case "Filter":
+                    if (value.Type != PdfLexer.TokenType.Name || (string)value.Value != "FlateDecode")
+                    {
+                        throw new PdfMetadataExtractorException("Unsupported filter, only FlateDecode is supported");
+                    }
+
+                    deflate = true;
+                    return true;
+                default:
+                    return false;
+            }
+        });
+
+        if (count < 0 || first < 0 || length < 0)
+        {
+            throw new PdfMetadataExtractorException("Object stream is missing /N, /First or a direct /Length");
+        }
+
+        token = _lexer.NextToken();
+
+        if (token.Type != PdfLexer.TokenType.StreamStart)
+        {
+            throw new PdfMetadataExtractorException("Expected object stream after dictionary");
+        }
+
+        var decoded = new MemoryStream();
+        _lexer.StreamObject((int)length, deflate).CopyTo(decoded);
+        var data = decoded.ToArray();
+
+        // Header: N pairs of integers "objNum offset", offsets relative to /First
+        var header = Encoding.ASCII.GetString(data, 0, (int)Math.Min(first, data.Length))
+            .Split((char[]) [' ', '\r', '\n', '\t', '\f', '\0'], StringSplitOptions.RemoveEmptyEntries);
+
+        if (header.Length < count * 2)
+        {
+            throw new PdfMetadataExtractorException("Object stream header is too short");
+        }
+
+        var objNums = new long[count];
+        var offsets = new long[count];
+
+        for (var i = 0; i < count; ++i)
+        {
+            objNums[i] = long.Parse(header[i * 2], CultureInfo.InvariantCulture);
+            offsets[i] = first + long.Parse(header[i * 2 + 1], CultureInfo.InvariantCulture);
+        }
+
+        var result = (data, objNums, offsets);
+        _objectStreams[streamObj] = result;
+
+        return result;
+    }
+
+    /// <summary>
+    /// Undo the PNG predictors (PDF Spec 7.4.4.4, /Predictor 10-15): each row is one filter-type
+    /// byte followed by <paramref name="columns"/> bytes. Xref streams use 1 byte per pixel.
+    /// </summary>
+    private static MemoryStream UndoPngPredictor(Stream input, int columns)
+    {
+        var encoded = new MemoryStream();
+        input.CopyTo(encoded);
+        var bytes = encoded.ToArray();
+
+        var output = new MemoryStream();
+        var previous = new byte[columns];
+        var row = new byte[columns];
+
+        for (var pos = 0; pos < bytes.Length; pos += columns + 1)
+        {
+            var filter = bytes[pos];
+            var available = Math.Min(columns, bytes.Length - pos - 1);
+
+            for (var i = 0; i < available; ++i)
+            {
+                var raw = bytes[pos + 1 + i];
+                var left = i > 0 ? row[i - 1] : 0;
+                var up = previous[i];
+                var upLeft = i > 0 ? previous[i - 1] : 0;
+
+                row[i] = filter switch
+                {
+                    0 => raw,
+                    1 => (byte)(raw + left),
+                    2 => (byte)(raw + up),
+                    3 => (byte)(raw + ((left + up) >> 1)),
+                    4 => (byte)(raw + Paeth(left, up, upLeft)),
+                    _ => throw new PdfMetadataExtractorException($"Unknown PNG predictor filter {filter}")
+                };
+            }
+
+            output.Write(row, 0, available);
+            (previous, row) = (row, previous);
+        }
+
+        output.Seek(0, SeekOrigin.Begin);
+
+        return output;
+    }
+
+    private static int Paeth(int left, int up, int upLeft)
+    {
+        var p = left + up - upLeft;
+        var pa = Math.Abs(p - left);
+        var pb = Math.Abs(p - up);
+        var pc = Math.Abs(p - upLeft);
+
+        if (pa <= pb && pa <= pc) return left;
+
+        return pb <= pc ? up : upLeft;
     }
 
     private long GetObjectOffset(long objNum)
