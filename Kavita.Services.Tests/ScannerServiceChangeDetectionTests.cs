@@ -473,6 +473,45 @@ public class ScannerServiceChangeDetectionTests(ITestOutputHelper testOutputHelp
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ScanLibrary_MissingLibraryRoot_AbortsAndKeepsEverySeries(bool forceUpdate)
+    {
+        // A library on a volume mount point (C:\mounts\disk\Library): with the disk off, C:\ is still there
+        // but the root folder is gone. Listing a missing folder returns nothing; before the fix the library scan
+        // went ahead silently, and a series scan (below) removed every file of its series.
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var (_, libraryId) = await ScanOnce(unitOfWork, $"Missing Library Root {forceUpdate} - Manga", TwoSeries);
+        var root = await LibraryRoot(context, libraryId);
+        var eventHub = Substitute.For<IEventHub>();
+        Directory.Move(root, root.TrimEnd('/') + " (disk off)");
+
+        await new ScannerHelper(unitOfWork, testOutputHelper).CreateServices(eventHub: eventHub)
+            .ScanLibrary(libraryId, forceUpdate);
+
+        Assert.Equal(2, await context.Series.CountAsync(s => s.LibraryId == libraryId));
+        Assert.Equal(3, await context.MangaFile.CountAsync(f => f.Chapter.Volume.Series.LibraryId == libraryId));
+        Assert.Single(RootFoldersInaccessibleEvents(eventHub));
+    }
+
+    [Fact]
+    public async Task ScanSeries_MissingLibraryRoot_AbortsAndKeepsTheSeries()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var (_, libraryId) = await ScanOnce(unitOfWork, "Missing Library Root Series - Manga", TwoSeries);
+        var root = await LibraryRoot(context, libraryId);
+        var eventHub = Substitute.For<IEventHub>();
+        Directory.Move(root, root.TrimEnd('/') + " (disk off)");
+
+        await new ScannerHelper(unitOfWork, testOutputHelper).CreateServices(eventHub: eventHub)
+            .ScanSeries(await SeriesId(context, libraryId, "Berserk"));
+
+        Assert.Equal(2, await context.MangaFile.CountAsync(f => f.Chapter.Volume.Series.Name == "Berserk"
+                                                                && f.Chapter.Volume.Series.LibraryId == libraryId));
+        Assert.Single(RootFoldersInaccessibleEvents(eventHub));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ScanLibrary_UnreadableSeriesFolder_SendsUnreadableFoldersEvent(bool forceUpdate)
     {
         var (unitOfWork, context, _) = await CreateDatabase();
@@ -599,6 +638,11 @@ public class ScannerServiceChangeDetectionTests(ITestOutputHelper testOutputHelp
     private static List<RootFoldersUnreadableEventBodyDto> RootFoldersUnreadableBodies(IEventHub eventHub)
     {
         return BodiesWithCode<RootFoldersUnreadableEventBodyDto>(eventHub, MessageEventCode.RootFoldersUnreadable);
+    }
+
+    private static List<object> RootFoldersInaccessibleEvents(IEventHub eventHub)
+    {
+        return BodiesWithCode<object>(eventHub, MessageEventCode.RootFoldersInaccessible);
     }
 
     private static List<T> BodiesWithCode<T>(IEventHub eventHub, string code)

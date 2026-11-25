@@ -501,11 +501,18 @@ public class ScannerService(
     }
 
     /// <summary>
-    /// False, with an event to the UI, when the drive of any folder is not available (ie disconnected from network)
+    /// False, with an event to the UI, when the drive of any folder is not available (ie disconnected from network).
+    /// With <paramref name="mustExist"/>, also when a folder itself is gone: library roots must exist, but a series
+    /// folder may be gone because the series was deleted.
     /// </summary>
-    private async Task<bool> CheckDrivesMounted(int libraryId, string libraryName, IList<string> folders)
+    private async Task<bool> CheckDrivesMounted(int libraryId, string libraryName, IList<string> folders, bool mustExist = false)
     {
-        var unmountedFolders = folders.Where(f => !directoryService.IsDriveMounted(f)).ToArray();
+        // A library on a volume mount point (C:\mounts\disk\Library) keeps its drive while the disk is off. Listing the
+        // missing root returns nothing, so without the Exists check a scan goes ahead on an empty library (a series
+        // scan then removes every file of its series).
+        var unmountedFolders = folders
+            .Where(f => !directoryService.IsDriveMounted(f) || (mustExist && !directoryService.Exists(f)))
+            .ToArray();
         if (unmountedFolders.Length == 0) return true;
 
         logger.LogCritical("[ScannerService] Some of the root folders for library ({LibraryName} are not accessible. Please check that drives are connected and rescan. Scan will be aborted", libraryName);
@@ -524,7 +531,7 @@ public class ScannerService(
     /// <returns></returns>
     private async Task<bool> CheckMounts(int libraryId, string libraryName, IList<string> folders)
     {
-        if (!await CheckDrivesMounted(libraryId, libraryName, folders)) return false;
+        if (!await CheckDrivesMounted(libraryId, libraryName, folders, mustExist: true)) return false;
 
         var unreadableFolders = new List<string>();
         var anyEmpty = false;
