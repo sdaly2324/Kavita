@@ -56,5 +56,36 @@ public class ComicInfoTests
     {
         Assert.Equal(string.Empty, ComicInfoExtensions.ParseGtin(code));
     }
+
+    [Fact]
+    public void CleanComicInfo_KeepsIsbn_WhenThereIsNoGtin()
+    {
+        // PDFs and EPUBs set Isbn directly (XMP prism:isbn, OPF identifier) and have no GTIN
+        var info = new ComicInfo { Isbn = "9780691017846" };
+
+        info.CleanComicInfo();
+
+        Assert.Equal("9780691017846", info.Isbn);
+    }
+
+    [Fact]
+    public void CleanComicInfo_TakesIsbnFromGtin_WhenGtinIsSet()
+    {
+        var info = new ComicInfo { Isbn = "9780691017846", GTIN = "978-0-306-40615-7" };
+
+        info.CleanComicInfo();
+
+        Assert.Equal("978-0-306-40615-7", info.Isbn);
+    }
+
+    [Fact]
+    public void CleanComicInfo_ClearsIsbn_WhenGtinIsNotAnIsbn()
+    {
+        var info = new ComicInfo { Isbn = "9780691017846", GTIN = "001234567890" };
+
+        info.CleanComicInfo();
+
+        Assert.Equal(string.Empty, info.Isbn);
+    }
     #endregion
 }

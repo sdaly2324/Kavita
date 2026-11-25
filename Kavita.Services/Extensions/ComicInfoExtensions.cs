@@ -30,8 +30,12 @@ public static class ComicInfoExtensions
             info.Teams = Scanner.Parser.CleanAuthor(info.Teams);
             info.Locations = Scanner.Parser.CleanAuthor(info.Locations);
 
-            // We need to convert GTIN to ISBN
-            info.Isbn = ParseGtin(info.GTIN);
+            // We need to convert GTIN to ISBN. Only when there is a GTIN: PDFs (XMP prism:isbn) set Isbn directly
+            // and have none, and an unconditional overwrite blanked every PDF ISBN.
+            if (!string.IsNullOrEmpty(info.GTIN))
+            {
+                info.Isbn = ParseGtin(info.GTIN);
+            }
 
             if (!string.IsNullOrEmpty(info.Number))
             {
