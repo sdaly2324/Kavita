@@ -40,6 +40,13 @@
 ::ng-deep ngx-extended-pdf-viewer .pdfViewer .page.loadingIcon::after {
   transition-behavior: allow-discrete;
 }
+// Zoomed in past the canvas size limit (about 5 MP on phones), pdf.js re-renders a sharp "detail" area every few
+// hundred pixels of scrolling, on the page's own div, so the GIF covered a page that was already drawn.
+// No GIF once the page has a canvas: the old image stays visible until the sharper one replaces it.
+::ng-deep ngx-extended-pdf-viewer .pdfViewer .page.loading:has(.canvasWrapper canvas)::after {
+  display: none;
+}
+
 .loading-message-container {
   text-align: center;
   min-width: 12.5rem;
