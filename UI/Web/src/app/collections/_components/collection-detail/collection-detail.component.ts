@@ -139,10 +139,20 @@ export class CollectionDetailComponent implements AfterContentChecked {
 
   filterActiveCheck = computed(() => {
     const tagId = this.collectionTag()?.id ?? 0;
-    const check = this.metadataService.createDefaultFilterDto('series');
+    const check = this.defaultCollectionFilter();
     check.statements.push({field: SeriesFilterField.CollectionTags, value: tagId + '', comparison: FilterComparison.Equal});
     return check;
   });
+
+  /**
+   * A collection opens in publication order (Release Year, oldest first) instead of the app-wide name sort, so a
+   * series of series (Shannara, Malazan...) reads in the order it was written. A sort picked in the UI still wins.
+   */
+  defaultCollectionFilter(): FilterV2<SeriesFilterField, SeriesSortField> {
+    const filter = this.metadataService.createDefaultFilterDto<SeriesFilterField, SeriesSortField>('series');
+    filter.sortOptions = {sortField: SeriesSortField.ReleaseYear, isAscending: true};
+    return filter;
+  }
 
   filterOpen: EventEmitter<boolean> = new EventEmitter();
   trackByIdentity = (index: number, item: Series) => `${item.name}_${item.localizedName}_${item.pagesRead}`;
@@ -158,7 +168,7 @@ export class CollectionDetailComponent implements AfterContentChecked {
       const defaultStmt =  {field: SeriesFilterField.CollectionTags, value: tagId + '', comparison: FilterComparison.Equal};
 
       if (filter == null) {
-        filter = this.metadataService.createDefaultFilterDto('series');
+        filter = this.defaultCollectionFilter();
         filter.statements.push(defaultStmt);
       }
 
