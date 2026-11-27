@@ -177,6 +177,42 @@ public class TaskSchedulerRetimeTests
     }
 
     [Fact]
+    public async Task RequestMatchingADelayedScan_WhileIdle_PullsItForward()
+    {
+        // 2026-11-26: a request skipped in favor of a matching scan delayed by hours, nothing scanned until a restart
+        var parkedId = BackgroundJob.Schedule<TaskScheduler>(t => t.EnqueueScanLibrary(2, true), TimeSpan.FromHours(3));
+
+        await _taskScheduler.EnqueueScanLibrary(2, false);
+
+        var scan = Assert.Single(TaskScheduler.GetScheduledScans(10).Scans);
+        Assert.Equal(parkedId, scan.JobId);
+        Assert.True(scan.RunAtUtc < DateTime.UtcNow.AddSeconds(5), $"still parked until {scan.RunAtUtc:O}");
+    }
+
+    [Fact]
+    public async Task RequestMatchingADelayedScan_WhileAScanRuns_LeavesItForTheRetime()
+    {
+        BackgroundJob.Schedule<TaskScheduler>(t => t.EnqueueScanLibrary(2, true), TimeSpan.FromHours(3));
+        BackgroundJob.Enqueue<ScannerService>(s => s.ScanLibrary(1, false, true));
+
+        await _taskScheduler.EnqueueScanLibrary(2, false);
+
+        var scan = Assert.Single(TaskScheduler.GetScheduledScans(10).Scans);
+        Assert.True(scan.RunAtUtc > DateTime.UtcNow.AddHours(2));
+    }
+
+    [Fact]
+    public async Task RequestMatchingAScanDueWithinAMinute_LeavesIt()
+    {
+        BackgroundJob.Schedule<TaskScheduler>(t => t.EnqueueScanLibrary(2, true), TimeSpan.FromSeconds(30));
+
+        await _taskScheduler.EnqueueScanLibrary(2, false);
+
+        var scan = Assert.Single(TaskScheduler.GetScheduledScans(10).Scans);
+        Assert.True(scan.RunAtUtc > DateTime.UtcNow.AddSeconds(20));
+    }
+
+    [Fact]
     public async Task NoDelayedScans_SendsNothing()
     {
         await _taskScheduler.RetimeDelayedScans();

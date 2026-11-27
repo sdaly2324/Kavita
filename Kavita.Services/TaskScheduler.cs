@@ -597,6 +597,7 @@ public class TaskScheduler : ITaskScheduler
             var jobs = ScanJobQueue.Read().Jobs;
             if (jobs.FindWaiting(ScanTarget.AllLibraries, force) is { } waiting)
             {
+                if (TryPullForward(waiting, jobs)) return;
                 _logger.LogInformation("A scan of every library is already queued as job {JobId}. Skipping", waiting.JobId);
                 return;
             }
@@ -625,6 +626,7 @@ public class TaskScheduler : ITaskScheduler
             var jobs = ScanJobQueue.Read().Jobs;
             if (jobs.FindWaiting(ScanTarget.Library(libraryId), force) is { } waiting)
             {
+                if (TryPullForward(waiting, jobs)) return;
                 _logger.LogInformation("A scan of library {LibraryId} is already queued as job {JobId}. Skipping", libraryId, waiting.JobId);
                 return;
             }
@@ -704,6 +706,7 @@ public class TaskScheduler : ITaskScheduler
             var jobs = ScanJobQueue.Read().Jobs;
             if (jobs.FindWaiting(ScanTarget.Series(libraryId, seriesId), forceUpdate) is { } waiting)
             {
+                if (TryPullForward(waiting, jobs)) return;
                 _logger.LogInformation("A scan of series {SeriesId} is already queued as job {JobId}. Skipping", seriesId, waiting.JobId);
                 return;
             }
@@ -722,6 +725,27 @@ public class TaskScheduler : ITaskScheduler
             seriesId, series.Name, delayedJobId);
         await _eventHub.SendMessageAsync(MessageFactory.Info,
             MessageFactory.ScanSeriesDelayedEvent(libraryId, seriesId, series.Name, runAt.UtcDateTime));
+    }
+
+    /// <summary>
+    /// A request matching a scan request parked for later, while the scanner is idle, runs that parked request now
+    /// instead of being skipped. Skipping left both waiting: when the parked request came due it found a matching one
+    /// parked hours out and skipped too, so nothing scanned and no scan end retimed the queue until a restart
+    /// (2026-11-26, after bulk renames). The parked job keeps its own target and force, so nothing it covers is lost.
+    /// </summary>
+    /// <returns>True when the parked request was moved to now, the caller then queues nothing itself</returns>
+    /// <remarks>Call inside <see cref="ScanRequestLock"/></remarks>
+    private bool TryPullForward(ScanJob waiting, IReadOnlyCollection<ScanJob> jobs)
+    {
+        // A busy scanner retimes the parked requests itself when the scan ends
+        if (!waiting.IsRequest || waiting.State != ScanJobState.Scheduled || jobs.IsScannerBusy()) return false;
+        // Due within the retime window anyway, moving it gains nothing
+        if (waiting.RunAtUtc <= DateTime.UtcNow + DelayedScanRetime.NextScanDelay) return false;
+
+        ScanJobQueue.Reschedule(waiting.JobId, DateTime.UtcNow);
+        _logger.LogInformation("A matching scan request was parked as job {JobId} until {RunAtUtc} while the scanner is idle. Running it now",
+            waiting.JobId, waiting.RunAtUtc);
+        return true;
     }
 
     public async Task RetimeDelayedScans()
