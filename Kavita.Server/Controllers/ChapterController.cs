@@ -248,6 +248,12 @@ public class ChapterController(
 
             if (!await unitOfWork.CommitAsync(ct)) return Ok(false);
 
+            // An emptied series is deleted first; its SeriesRemoved is then the only event its page needs
+            if (removedVolumes.Count > 0 && (await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [seriesId], ct)).Count > 0)
+            {
+                return Ok(true);
+            }
+
             // Send events for removed chapters
             foreach (var chapter in chapters)
             {
@@ -261,8 +267,6 @@ public class ChapterController(
                 await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved,
                     MessageFactory.VolumeRemovedEvent(volumeId, seriesId), false, ct);
             }
-
-            if (removedVolumes.Count > 0) await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [seriesId], ct);
 
             return Ok(true);
         }

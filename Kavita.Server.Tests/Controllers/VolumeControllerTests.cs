@@ -8,6 +8,7 @@ using Kavita.API.Services.SignalR;
 using Kavita.Database;
 using Kavita.Database.Tests;
 using Kavita.Models.Builders;
+using Kavita.Models.DTOs.SignalR;
 using Kavita.Models.Entities;
 using Kavita.Server.Controllers;
 using Kavita.Services.Builders;
@@ -97,9 +98,57 @@ public class VolumeControllerTests(ITestOutputHelper outputHelper) : AbstractDbT
         await seriesService.DidNotReceiveWithAnyArgs().DeleteMultipleSeries(default!, default);
     }
 
-    private static VolumeController CreateController(IUnitOfWork unitOfWork, ISeriesService seriesService)
+    [Fact]
+    public async Task DeleteMultipleVolumes_EmptiedSeries_SendsNoVolumeRemovedEvents()
     {
-        return new VolumeController(unitOfWork, Substitute.For<ILocalizationService>(), Substitute.For<IEventHub>(),
+        // The series page reloads on VolumeRemoved; for a series that is about to be gone that reload 404s ("That url does
+        // not exist"). The emptied series' SeriesRemoved (sent by the series delete) is the only event it should get.
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var first = Book("1");
+        var second = Book("2");
+        await AddSeries(context, first, second);
+        var seriesService = Substitute.For<ISeriesService>();
+        var eventHub = Substitute.For<IEventHub>();
+
+        await CreateController(unitOfWork, seriesService, eventHub).DeleteMultipleVolumes([first.Id, second.Id]);
+
+        await eventHub.DidNotReceive().SendMessageAsync(MessageFactory.VolumeRemoved, Arg.Any<SignalRMessageDto>(),
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteMultipleVolumes_SomeVolumes_SendsVolumeRemovedEvents()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var first = Book("1");
+        var second = Book("2");
+        var third = Book("3");
+        await AddSeries(context, first, second, third);
+        var eventHub = Substitute.For<IEventHub>();
+
+        await CreateController(unitOfWork, Substitute.For<ISeriesService>(), eventHub).DeleteMultipleVolumes([first.Id, second.Id]);
+
+        await eventHub.Received(2).SendMessageAsync(MessageFactory.VolumeRemoved, Arg.Any<SignalRMessageDto>(),
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteVolume_LastVolumeOfTheSeries_SendsNoVolumeRemovedEvent()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var only = Book("1");
+        await AddSeries(context, only);
+        var eventHub = Substitute.For<IEventHub>();
+
+        await CreateController(unitOfWork, Substitute.For<ISeriesService>(), eventHub).DeleteVolume(only.Id);
+
+        await eventHub.DidNotReceive().SendMessageAsync(MessageFactory.VolumeRemoved, Arg.Any<SignalRMessageDto>(),
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
+    }
+
+    private static VolumeController CreateController(IUnitOfWork unitOfWork, ISeriesService seriesService, IEventHub? eventHub = null)
+    {
+        return new VolumeController(unitOfWork, Substitute.For<ILocalizationService>(), eventHub ?? Substitute.For<IEventHub>(),
             Substitute.For<IDeletedFilesService>(), seriesService)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }

@@ -81,8 +81,11 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
 
         if (await unitOfWork.CommitAsync(ct))
         {
-            await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved, MessageFactory.VolumeRemovedEvent(volume.Id, volume.SeriesId), false, ct);
-            await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [volume.SeriesId], ct);
+            var emptied = await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [volume.SeriesId], ct);
+            if (!emptied.Contains(volume.SeriesId))
+            {
+                await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved, MessageFactory.VolumeRemovedEvent(volume.Id, volume.SeriesId), false, ct);
+            }
             return Ok(true);
         }
 
@@ -119,12 +122,12 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
             return Ok(false);
         }
 
-        foreach (var volume in volumes)
+        var emptied = await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, volumes.Select(v => v.SeriesId).Distinct().ToList(), ct);
+        foreach (var volume in volumes.Where(v => !emptied.Contains(v.SeriesId)))
         {
             await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved, MessageFactory.VolumeRemovedEvent(volume.Id, volume.SeriesId), false, ct);
         }
 
-        await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, volumes.Select(v => v.SeriesId).Distinct().ToList(), ct);
         return Ok(true);
     }
 }
