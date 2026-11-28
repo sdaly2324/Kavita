@@ -94,12 +94,15 @@ export class SeriesService {
     return this.httpClient.get<Chapter>(this.baseUrl + 'series/chapter?chapterId=' + chapterId);
   }
 
-  delete(seriesId: number) {
-    return this.httpClient.delete<string>(this.baseUrl + 'series/' + seriesId, TextResonse).pipe(map(s => s === "true"));
+  /**
+   * @param moveFiles also move the series' files into the server's deleted folder
+   */
+  delete(seriesId: number, moveFiles = false) {
+    return this.httpClient.delete<string>(this.baseUrl + `series/${seriesId}?moveFiles=${moveFiles}`, TextResonse).pipe(map(s => s === "true"));
   }
 
-  deleteMultipleSeries(seriesIds: Array<number>) {
-    return this.httpClient.post<string>(this.baseUrl + 'series/delete-multiple', {seriesIds}, TextResonse).pipe(map(s => s === "true"));
+  deleteMultipleSeries(seriesIds: Array<number>, moveFiles = false) {
+    return this.httpClient.post<string>(this.baseUrl + `series/delete-multiple?moveFiles=${moveFiles}`, {seriesIds}, TextResonse).pipe(map(s => s === "true"));
   }
 
   updateSeries(model: any) {

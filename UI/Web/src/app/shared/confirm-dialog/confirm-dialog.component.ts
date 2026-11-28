@@ -68,6 +68,10 @@ export class ConfirmDialogComponent {
       this.modal.close(isConfirming ? this.formModel().prompt : '');
       return;
     }
+    if (button.value !== undefined) {
+      this.modal.close(button.value);
+      return;
+    }
     this.modal.close(isConfirming);
   }
 

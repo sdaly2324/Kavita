@@ -17,12 +17,15 @@ export class ChapterService {
     return this.httpClient.get<Chapter>(this.baseUrl + 'chapter?chapterId=' + chapterId);
   }
 
-  deleteChapter(chapterId: number) {
-    return this.httpClient.delete<boolean>(this.baseUrl + 'chapter?chapterId=' + chapterId);
+  /**
+   * @param moveFiles also move the chapter's files into the server's deleted folder
+   */
+  deleteChapter(chapterId: number, moveFiles = false) {
+    return this.httpClient.delete<boolean>(this.baseUrl + `chapter?chapterId=${chapterId}&moveFiles=${moveFiles}`);
   }
 
-  deleteMultipleChapters(seriesId: number, chapterIds: Array<number>) {
-    return this.httpClient.post<boolean>(this.baseUrl + `chapter/delete-multiple?seriesId=${seriesId}`, {chapterIds});
+  deleteMultipleChapters(seriesId: number, chapterIds: Array<number>, moveFiles = false) {
+    return this.httpClient.post<boolean>(this.baseUrl + `chapter/delete-multiple?seriesId=${seriesId}&moveFiles=${moveFiles}`, {chapterIds});
   }
 
   updateChapter(chapter: Chapter) {

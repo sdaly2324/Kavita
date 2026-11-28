@@ -75,6 +75,12 @@ export type ReadingListActionCallback = (readingList: ReadingList) => void;
 export type VoidActionCallback = () => void;
 export type BooleanActionCallback = (result: boolean) => void;
 
+/**
+ * How a delete treats the files: 'remove' leaves them on disk, 'move' moves them into the server's deleted folder
+ */
+type DeleteMode = 'remove' | 'move';
+const isDeleteMode = (value: string | null): value is DeleteMode => value === 'remove' || value === 'move';
+
 
 /**
  * Responsible for executing actions
@@ -217,9 +223,9 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-series'))).pipe(
-          filter(confirmed => confirmed),
-          switchMap(() => this.seriesService.delete(series.id)),
+        return from(this.askDeleteMode(translate('toasts.confirm-delete-series'))).pipe(
+          filter(isDeleteMode),
+          switchMap(mode => this.seriesService.delete(series.id, mode === 'move')),
           tap(() => this.toastr.success(translate('toasts.series-deleted'))),
           map(() => this.fromAction(action, series, 'remove'))
         );
@@ -415,9 +421,9 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-volume'))).pipe(
-          filter(confirmed => confirmed),
-          switchMap(() => this.volumeService.deleteVolume(volume.id)),
+        return from(this.askDeleteMode(translate('toasts.confirm-delete-volume'))).pipe(
+          filter(isDeleteMode),
+          switchMap(mode => this.volumeService.deleteVolume(volume.id, mode === 'move')),
           filter(success => success),
           tap(() => this.toastr.success(translate('toasts.volume-deleted'))),
           map(() => this.fromAction(action, volume, 'remove'))
@@ -537,9 +543,9 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-chapter'))).pipe(
-          filter(confirmed => confirmed),
-          switchMap(() => this.chapterService.deleteChapter(chapter.id)),
+        return from(this.askDeleteMode(translate('toasts.confirm-delete-chapter'))).pipe(
+          filter(isDeleteMode),
+          switchMap(mode => this.chapterService.deleteChapter(chapter.id, mode === 'move')),
           filter(success => success),
           tap(() => this.toastr.success(translate('toasts.chapter-deleted'))),
           map(() => this.fromAction(action, chapter, 'remove'))
@@ -944,9 +950,9 @@ export class ActionService {
         );
 
       case Action.Delete:
-        return from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-series', {count: series.length}))).pipe(
-          filter(confirmed => confirmed),
-          switchMap(() => this.seriesService.deleteMultipleSeries(series.map(s => s.id))),
+        return from(this.askDeleteMode(translate('toasts.confirm-delete-multiple-series', {count: series.length}))).pipe(
+          filter(isDeleteMode),
+          switchMap(mode => this.seriesService.deleteMultipleSeries(series.map(s => s.id), mode === 'move')),
           tap(res => {
             if (res) {
               this.toastr.success(translate('toasts.series-deleted'));
@@ -1192,18 +1198,18 @@ export class ActionService {
 
         if (volumes.length > 0) {
           deleteOps.push(
-            from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-volumes', {count: volumes.length}))).pipe(
-              filter(confirmed => confirmed),
-              switchMap(() => this.volumeService.deleteMultipleVolumes(volumes.map(v => v.id)))
+            from(this.askDeleteMode(translate('toasts.confirm-delete-multiple-volumes', {count: volumes.length}))).pipe(
+              filter(isDeleteMode),
+              switchMap(mode => this.volumeService.deleteMultipleVolumes(volumes.map(v => v.id), mode === 'move'))
             )
           );
         }
 
         if (chapters.length > 0) {
           deleteOps.push(
-            from(this.confirmService.confirm(translate('toasts.confirm-delete-multiple-chapters', {count: chapters.length}))).pipe(
-              filter(confirmed => confirmed),
-              switchMap(() => this.chapterService.deleteMultipleChapters(seriesId, chapters.map(c => c.id)))
+            from(this.askDeleteMode(translate('toasts.confirm-delete-multiple-chapters', {count: chapters.length}))).pipe(
+              filter(isDeleteMode),
+              switchMap(mode => this.chapterService.deleteMultipleChapters(seriesId, chapters.map(c => c.id), mode === 'move'))
             )
           );
         }
@@ -1490,14 +1496,15 @@ export class ActionService {
   }
 
   async deleteChapter(chapterId: number, callback?: BooleanActionCallback) {
-    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-chapter'))) {
+    const mode = await this.askDeleteMode(translate('toasts.confirm-delete-chapter'));
+    if (mode === null) {
       if (callback) {
         callback(false);
       }
       return;
     }
 
-    this.chapterService.deleteChapter(chapterId).subscribe((res: boolean) => {
+    this.chapterService.deleteChapter(chapterId, mode === 'move').subscribe((res: boolean) => {
       if (callback) {
         if (res) {
           this.toastr.success(translate('toasts.chapter-deleted'));
@@ -1510,15 +1517,30 @@ export class ActionService {
     });
   }
 
+  /**
+   * The delete confirmation: Cancel / Remove from Kavita only (files stay) / Delete - move files to the deleted folder.
+   * null when cancelled.
+   */
+  private async askDeleteMode(content: string): Promise<DeleteMode | null> {
+    const choice = await this.confirmService.choose('confirm.delete',
+      content + '<br><br>' + translate('confirm.delete-mode-explain'), [
+        {text: 'confirm.cancel', type: 'secondary'},
+        {text: 'confirm.delete-remove-only', type: 'primary', value: 'remove'},
+        {text: 'confirm.delete-move-files', type: 'danger', value: 'move'},
+      ]);
+    return isDeleteMode(choice) ? choice : null;
+  }
+
   async deleteVolume(volumeId: number, callback?: BooleanActionCallback) {
-    if (!await this.confirmService.confirm(translate('toasts.confirm-delete-volume'))) {
+    const mode = await this.askDeleteMode(translate('toasts.confirm-delete-volume'));
+    if (mode === null) {
       if (callback) {
         callback(false);
       }
       return;
     }
 
-    this.volumeService.deleteVolume(volumeId).subscribe((res: boolean) => {
+    this.volumeService.deleteVolume(volumeId, mode === 'move').subscribe((res: boolean) => {
       if (callback) {
         if (res) {
           this.toastr.success(translate('toasts.volume-deleted'));

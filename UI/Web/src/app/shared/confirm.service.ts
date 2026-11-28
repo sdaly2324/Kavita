@@ -2,6 +2,7 @@ import {inject, Injectable} from '@angular/core';
 import {take} from 'rxjs/operators';
 import {ConfirmDialogComponent} from './confirm-dialog/confirm-dialog.component';
 import {ConfirmConfig} from './confirm-dialog/_models/confirm-config';
+import {ConfirmButton} from './confirm-dialog/_models/confirm-button';
 import {confirmModal} from "../_models/modal/modal-options";
 import {ModalService} from "../_services/modal.service";
 import {from} from "rxjs";
@@ -154,5 +155,23 @@ export class ConfirmService {
       });
     });
 
+  }
+
+  /**
+   * Asks the user to pick one of several buttons. Resolves with the picked button's value; null for a button without a
+   * value (Cancel), the close button or Escape.
+   */
+  public async choose(header: string, content: string, buttons: ConfirmButton[]): Promise<string | null> {
+    const config = new ConfirmConfig();
+    config.header = header;
+    config.content = content;
+    config.buttons = buttons;
+
+    return new Promise(resolve => {
+      const modalRef = this.modalService.open(ConfirmDialogComponent, confirmModal());
+      modalRef.setInput('config', config);
+      modalRef.closed.pipe(take(1)).subscribe(result => resolve(typeof result === 'string' ? result : null));
+      modalRef.dismissed.subscribe(() => resolve(null));
+    });
   }
 }
