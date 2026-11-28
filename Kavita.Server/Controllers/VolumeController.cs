@@ -5,6 +5,7 @@ using Kavita.API.Services;
 using Kavita.API.Services.SignalR;
 using Kavita.Models.Constants;
 using Kavita.Models.DTOs;
+using Kavita.Models.DTOs.Deletion;
 using Kavita.Models.DTOs.SignalR;
 using Kavita.Server.Attributes;
 using Kavita.Server.Helpers;
@@ -13,7 +14,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Kavita.Server.Controllers;
 
-public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService localizationService, IEventHub eventHub)
+public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService localizationService, IEventHub eventHub,
+    IDeletedFilesService deletedFilesService)
     : BaseApiController
 {
     /// <summary>
@@ -56,16 +58,23 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
     /// Delete the Volume from the DB
     /// </summary>
     /// <param name="volumeId"></param>
+    /// <param name="moveFiles">Also move the volume's files into the deleted folder (DeletedFilesDirectory) first</param>
     /// <returns></returns>
     [HttpDelete]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
-    public async Task<ActionResult<bool>> DeleteVolume(int volumeId)
+    public async Task<ActionResult<bool>> DeleteVolume(int volumeId, [FromQuery] bool moveFiles = false)
     {
         var ct = HttpContext.RequestAborted;
         var volume = await unitOfWork.VolumeRepository.GetVolumeByIdAsync(volumeId,
             VolumeIncludes.Chapters | VolumeIncludes.People | VolumeIncludes.Tags, ct);
         if (volume == null)
             return BadRequest(await localizationService.TranslateAsync(UserId, "volume-doesnt-exist"));
+
+        if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                DeleteScope.Volumes, [volumeId], ct) is { } moveError)
+        {
+            return BadRequest(moveError);
+        }
 
         unitOfWork.VolumeRepository.Remove(volume);
 
@@ -82,16 +91,23 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
     /// Delete multiple Volumes from the DB
     /// </summary>
     /// <param name="volumesIds"></param>
+    /// <param name="moveFiles">Also move the volumes' files into the deleted folder (DeletedFilesDirectory) first</param>
     /// <returns></returns>
     [HttpPost("multiple")]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
-    public async Task<ActionResult<bool>> DeleteMultipleVolumes(int[] volumesIds)
+    public async Task<ActionResult<bool>> DeleteMultipleVolumes(int[] volumesIds, [FromQuery] bool moveFiles = false)
     {
         var ct = HttpContext.RequestAborted;
         var volumes = await unitOfWork.VolumeRepository.GetVolumesById(volumesIds, ct: ct);
         if (volumes.Count != volumesIds.Length)
         {
             return BadRequest(await localizationService.TranslateAsync(UserId, "volume-doesnt-exist"));
+        }
+
+        if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                DeleteScope.Volumes, volumesIds, ct) is { } moveError)
+        {
+            return BadRequest(moveError);
         }
 
         unitOfWork.VolumeRepository.Remove(volumes);
