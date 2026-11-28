@@ -314,8 +314,15 @@ export class VolumeDetailComponent implements OnInit {
       addedAt: v.createdUtc,
       updatedAt: v.lastModifiedUtc,
       kavitaId: v.id,
+      // A volume has no language of its own: show its books' when they all agree
+      language: this.sharedChapterLanguage(v),
     };
   });
+
+  private sharedChapterLanguage(volume: Volume): string | null {
+    const languages = new Set((volume.chapters ?? []).map(c => c.language).filter(language => !!language));
+    return languages.size === 1 ? [...languages][0] : null;
+  }
 
   volumeCast = computed<VolumeCast>(() => {
     const chapters = this.volume()?.chapters || [];

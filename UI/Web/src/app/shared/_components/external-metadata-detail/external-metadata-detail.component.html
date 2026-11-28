@@ -4,19 +4,24 @@
       <div class="col-auto mb-3">
         <app-label-card
           [label]="t(item.key + '-label')"
-          [value]="item.value | defaultValue:t('not-set-label')"
+          [value]="item.value"
           [linkUrl]="item.linkUrl ?? undefined" />
       </div>
     }
-    <div class="col-auto mb-3">
-      <app-label-card
-        [label]="t('isbn-label')"
-        [value]="isbn() | defaultValue:t('not-set-label')" />
-    </div>
+    @if (isbn()) {
+      <div class="col-auto mb-3">
+        <app-label-card
+          [label]="t('isbn-label')"
+          [value]="isbn()" />
+      </div>
+    }
     @for(item of identifierCards(); track item.key) {
       <div class="col-auto mb-3">
         <app-label-card [label]="item.label" [value]="item.value" [linkUrl]="item.linkUrl" />
       </div>
+    }
+    @if (isEmpty()) {
+      <div class="col-auto mb-3 empty-value">{{ t('not-set-label') }}</div>
     }
   </div>
 </ng-container>

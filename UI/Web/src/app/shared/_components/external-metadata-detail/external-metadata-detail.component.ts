@@ -2,7 +2,6 @@ import {ChangeDetectionStrategy, Component, computed, input} from '@angular/core
 import {TranslocoDirective} from "@jsverse/transloco";
 import {IHasMetadataIds} from "../../../_models/common/i-has-metadata-ids";
 import {HAS_METADATA_DEFAULTS} from "../edit-external-metadata-form/edit-external-metadata-form.component";
-import {DefaultValuePipe} from "../../../_pipes/default-value.pipe";
 import {LabelCardComponent} from "../../../_single-module/label-card/label-card.component";
 
 const URLS = {
@@ -43,7 +42,6 @@ const IDENTIFIER_SCHEMES: Record<string, {label: string, url: string | null}> = 
   selector: 'app-external-metadata-detail',
   imports: [
     TranslocoDirective,
-    DefaultValuePipe,
     LabelCardComponent
   ],
   templateUrl: './external-metadata-detail.component.html',
@@ -80,18 +78,24 @@ export class ExternalMetadataDetailComponent {
    */
   individualWork = input<boolean>(false);
 
+  /** The provider ids this entity has; an unset provider shows no card (a novel has no Comic Vine id) */
   metadata = computed(() => {
     const e = this.entity();
     const urls = this.individualWork() ? INDIVIDUAL_URLS : URLS;
 
-    return (Object.keys(HAS_METADATA_DEFAULTS) as (keyof IHasMetadataIds)[]).map(key => {
-      const rawValue = e[key];
-      const value = rawValue === 0 || rawValue == null ? null : rawValue;
+    return (Object.keys(HAS_METADATA_DEFAULTS) as (keyof IHasMetadataIds)[])
+      .map(key => {
+        const rawValue = e[key];
+        const value = rawValue === 0 || rawValue == null ? null : rawValue;
 
-      const urlTemplate = urls[key];
-      const linkUrl = urlTemplate && value != null ? urlTemplate.replace('{id}', String(value)) : null;
+        const urlTemplate = urls[key];
+        const linkUrl = urlTemplate && value != null ? urlTemplate.replace('{id}', String(value)) : null;
 
-      return { key, value, linkUrl };
-    });
+        return { key, value, linkUrl };
+      })
+      .filter(item => item.value != null);
   });
+
+  /** Nothing at all to show: one "Not set" instead of an empty section */
+  isEmpty = computed(() => this.metadata().length === 0 && !this.isbn() && this.identifierCards().length === 0);
 }

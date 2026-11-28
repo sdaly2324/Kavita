@@ -105,23 +105,20 @@ export class DetailsTabComponent {
   hasUpperMetadata = computed(() => this.genres().length > 0 || this.tags().length > 0 || this.webLinks().length > 0);
   showTags = computed(() => !this.suppressEmptyTags() || this.tags().length > 0);
   showGenres = computed(() => !this.suppressEmptyGenres() || this.genres().length > 0);
-  isbn = computed(() => {
-    const entity = this.entity();
-    if (!entity?.hasOwnProperty('isbn')) return null;
-
-    return (this.entity() as Chapter).isbn;
-  });
   /**
-   * A book's Amazon, Goodreads, LCCN... ids (Chapter.identifiers). A volume that is one book (a numbered EPUB/PDF's
-   * own page) shows that book's.
+   * The book behind this page: the chapter itself, or the one chapter of a volume that is one book (a numbered
+   * EPUB/PDF's page shows its volume, which has no ISBN or ids of its own).
    */
-  identifiers = computed(() => {
+  private book = computed<Chapter | null>(() => {
     const entity = this.entity();
-    if (entity?.hasOwnProperty('identifiers')) return (entity as Chapter).identifiers;
+    if (entity?.hasOwnProperty('isbn')) return entity as Chapter;
 
     const chapters = (entity as Volume | undefined)?.chapters;
-    return chapters?.length === 1 ? chapters[0].identifiers : null;
+    return chapters?.length === 1 ? chapters[0] : null;
   });
+  isbn = computed(() => this.book()?.isbn ?? null);
+  /** The book's Amazon, Goodreads, LCCN... ids (Chapter.identifiers) */
+  identifiers = computed(() => this.book()?.identifiers ?? null);
   languageName = signal<string | null>(null);
   languageDisplay = computed(() => {
     return this.languageName() ?? this.basicMetadata()?.language;
