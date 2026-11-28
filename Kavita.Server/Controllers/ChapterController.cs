@@ -157,9 +157,11 @@ public class ChapterController(
             unitOfWork.ChapterRepository.Remove(chapter);
         }
 
-        // If we removed the volume, do an additional check if we need to delete the actual series as well or not
+        // If we removed the volume, do an additional check if we need to delete the actual series as well or not.
+        // Ask "is any OTHER volume left", not "Volumes.Count <= 1": the volume just marked for removal drops out of the
+        // tracked Volumes collection, so a 2-volume series counted as 1 and the whole series went with one book
         var series = await unitOfWork.SeriesRepository.GetSeriesByIdAsync(vol.SeriesId, SeriesIncludes.ExternalData | SeriesIncludes.Volumes, ct);
-        var needToRemoveSeries = needToRemoveVolume && series != null && series.Volumes.Count <= 1;
+        var needToRemoveSeries = needToRemoveVolume && series != null && series.Volumes.All(v => v.Id == vol.Id);
         if (needToRemoveSeries)
         {
             unitOfWork.SeriesRepository.Remove(series!);
