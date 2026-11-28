@@ -46,18 +46,14 @@ public class AutoMapperSeriesProfile : Profile
                     src.Ratings
                         .Any(r => r.AppUserId == userId && r.HasBeenRated)))
             // The regular chapters are the books; a series with none (a lone unnumbered book is stored as a
-            // special) counts its specials instead. The one definition: GetRecentlyUpdatedSeriesAsync reads it from here.
+            // special) counts its specials instead. An omnibus counts as the books inside it (its OmnibusCount).
+            // The one definition: GetRecentlyUpdatedSeriesAsync reads it from here.
             .ForMember(dest => dest.BookCount,
                 opt => opt.MapFrom(src =>
                     src.Volumes.SelectMany(v => v.Chapters).Any(c => !c.IsSpecial)
-                        ? src.Volumes.SelectMany(v => v.Chapters).Count(c => !c.IsSpecial)
-                        : src.Volumes.SelectMany(v => v.Chapters).Count()))
-            // A series that is one omnibus file shows how many books it holds; a series of several books shows
-            // BookCount instead and leaves the omnibus badge to the book's own card.
-            .ForMember(dest => dest.OmnibusCount,
-                opt => opt.MapFrom(src =>
-                    src.Volumes.SelectMany(v => v.Chapters).Count() == 1
-                        ? src.Volumes.SelectMany(v => v.Chapters).Sum(c => c.OmnibusCount)
-                        : 0));
+                        ? src.Volumes.SelectMany(v => v.Chapters).Where(c => !c.IsSpecial)
+                            .Sum(c => c.OmnibusCount > 0 ? c.OmnibusCount : 1)
+                        : src.Volumes.SelectMany(v => v.Chapters)
+                            .Sum(c => c.OmnibusCount > 0 ? c.OmnibusCount : 1)));
     }
 }

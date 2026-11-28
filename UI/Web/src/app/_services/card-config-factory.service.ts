@@ -103,7 +103,6 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
-      omnibusCountFunc: (s) => s.omnibusCount,
       showErrorFunc: (s) => s.pages === 0,
       ariaLabelFunc: (s) => s.name,
 
@@ -422,7 +421,6 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
-      omnibusCountFunc: (s) => s.omnibusCount,
       showErrorFunc: (s) => false,
       ariaLabelFunc: (s) => s.seriesName,
 

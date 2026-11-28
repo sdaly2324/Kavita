@@ -74,17 +74,12 @@ public sealed record SeriesDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCove
     public long WordCount { get; set; }
     /// <summary>
     /// How many books the series holds: its non-special chapters (one per volume for books, one per issue for
-    /// comics), or its specials when it has nothing else (a lone unnumbered book is stored as a special).
+    /// comics), or its specials when it has nothing else (a lone unnumbered book is stored as a special). An omnibus
+    /// counts as the books inside it, so a 3-novella omnibus plus 3 single books is 6.
     /// The count badge on every series card, so a series reads the same number wherever it is shown.
     /// </summary>
     /// <remarks>Calculated at API-time</remarks>
     public int BookCount { get; set; }
-    /// <summary>
-    /// How many books the series' one file holds when the whole series is a single omnibus (e.g. The Sword of
-    /// Shannara Trilogy = 3); 0 otherwise. The red badge on the series card.
-    /// </summary>
-    /// <remarks>Calculated at API-time</remarks>
-    public int OmnibusCount { get; set; }
 
     /// <inheritdoc cref="API.Entities.Series.LibraryId"/>
     public int LibraryId { get; set; }

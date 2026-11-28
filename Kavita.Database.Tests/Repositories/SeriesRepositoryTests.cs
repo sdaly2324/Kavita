@@ -501,6 +501,30 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         Assert.Equal(2, await BookCountOf(series));
     }
 
+    /// <summary>
+    /// An omnibus counts as the books inside it (Sean, 2026-11-27): Bauchelain and Korbal Broach = the 01-03 omnibus
+    /// (3 novellas) + 3 single books = 6.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_BookCount_CountsTheBooksInsideAnOmnibus()
+    {
+        var series = new SeriesBuilder("Bauchelain and Korbal Broach").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("4", 1))
+            .WithVolume(VolumeOfBooks("5", 1))
+            .WithVolume(VolumeOfBooks("6", 1))
+            .Build();
+        series.Volumes[0].Chapters[0].OmnibusCount = 3;
+
+        Assert.Equal(6, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_IsTheOmnibusCountForASeriesThatIsOneOmnibus()
+    {
+        Assert.Equal(3, await BookCountOf(SingleBookSeries("The Sword of Shannara Trilogy", 3)));
+    }
+
     [Fact]
     public async Task SeriesDto_BookCount_IsOneForASingleBook()
     {
@@ -585,7 +609,7 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
 
     #endregion
 
-    #region OmnibusCount
+    #region Omnibus
 
     /// <summary>
     /// A one-book series whose lone book is stored as a special, like every unnumbered EPUB.
@@ -599,59 +623,15 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         return series;
     }
 
-    private async Task<int> OmnibusCountOf(Series series)
-    {
-        var (unitOfWork, context, _) = await CreateDatabase();
-        var userId = await AddReadableLibrary(unitOfWork, context, series);
-
-        var dto = Assert.Single(await unitOfWork.SeriesRepository.GetSeriesDtoForIdsAsync([series.Id], userId));
-        return dto.OmnibusCount;
-    }
-
     [Fact]
-    public async Task SeriesDto_OmnibusCount_IsTheBookCountOfASeriesThatIsOneOmnibus()
-    {
-        Assert.Equal(3, await OmnibusCountOf(SingleBookSeries("The Sword of Shannara Trilogy", 3)));
-    }
-
-    [Fact]
-    public async Task SeriesDto_OmnibusCount_IsZeroForAnOrdinarySingleBook()
-    {
-        Assert.Equal(0, await OmnibusCountOf(SingleBookSeries("Time Cat", 0)));
-    }
-
-    /// <summary>
-    /// A series of several books already shows its green book count; the omnibus inside carries its own badge.
-    /// </summary>
-    [Fact]
-    public async Task SeriesDto_OmnibusCount_IsZeroWhenTheOmnibusIsOneOfSeveralBooks()
-    {
-        var series = new SeriesBuilder("Shannara").WithFormat(MangaFormat.Epub)
-            .WithVolume(VolumeOfBooks("1", 1))
-            .WithVolume(VolumeOfBooks("2", 1))
-            .Build();
-        series.Volumes[0].Chapters[0].OmnibusCount = 3;
-
-        Assert.Equal(0, await OmnibusCountOf(series));
-    }
-
-    [Fact]
-    public async Task SeriesDto_OmnibusCount_IsZeroForASeriesWithNoBooks()
-    {
-        var series = new SeriesBuilder("Empty").WithFormat(MangaFormat.Epub).Build();
-
-        Assert.Equal(0, await OmnibusCountOf(series));
-    }
-
-    [Fact]
-    public async Task RecentlyUpdated_OmnibusCount_IsTheSeriesOmnibusCount()
+    public async Task RecentlyUpdated_BookCount_CountsTheBooksInsideAnOmnibus()
     {
         var (unitOfWork, context, _) = await CreateDatabase();
         var userId = await AddReadableLibrary(unitOfWork, context, SingleBookSeries("The Heritage of Shannara", 4));
 
         var grouped = Assert.Single(await unitOfWork.SeriesRepository.GetRecentlyUpdatedSeriesAsync(userId, null));
 
-        Assert.Equal(4, grouped.OmnibusCount);
+        Assert.Equal(4, grouped.BookCount);
     }
 
     [Fact]
