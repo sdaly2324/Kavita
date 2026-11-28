@@ -26,6 +26,8 @@ export interface Chapter extends IHasCast, IHasReadingTime, IHasCover, IHasProgr
   isSpecial: boolean;
   title: string;
   createdUtc: string;
+  /** UTC, as the server sends it (no zone marker) */
+  lastModifiedUtc: string;
   /**
    * Actual name of the Chapter if populated in underlying metadata
    */

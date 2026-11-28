@@ -452,7 +452,7 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
       pages: s.pages,
       words: s.wordCount,
       addedAt: s.created,
-      updatedAt: s.lastChapterAdded,
+      updatedAt: s.lastChapterAddedUtc,
       kavitaId: s.id,
       language: meta?.language || null,
       publicationStatus: meta?.publicationStatus ?? null,

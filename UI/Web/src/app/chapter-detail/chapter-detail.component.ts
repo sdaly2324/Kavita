@@ -206,7 +206,7 @@ export class ChapterDetailComponent implements OnInit {
       pages: c.pages,
       words: c.wordCount,
       addedAt: c.createdUtc,
-      updatedAt: c.createdUtc,
+      updatedAt: c.lastModifiedUtc,
       kavitaId: c.id,
       sortOrder: c.sortOrder,
       isSpecial: c.isSpecial,
