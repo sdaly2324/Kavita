@@ -146,9 +146,10 @@ export class SideNavItemComponent {
     this.router.navigateByUrl(this.link()!);
   }
 
-  // If on mobile, automatically collapse the side nav after making a selection
+  // Where the open side nav covers the page, close it once an item is picked - every link kind calls this on click,
+  // so tapping the page you are already on (no navigation) closes it too
   collapseNavIfApplicable() {
-    if (!this.breakpointService.isMobile()) return;
+    if (!this.breakpointService.isSideNavOverlay()) return;
     this.navService.collapseSideNav(true);
   }
 

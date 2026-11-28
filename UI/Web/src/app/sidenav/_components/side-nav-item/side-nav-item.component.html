@@ -16,11 +16,11 @@
         <ng-container [ngTemplateOutlet]="inner" />
       </a>
     } @else if (fragment()) {
-      <a [id]="id()" class="side-nav-item" href="javascript:void(0);" [ngClass]="{'closed': isSideNavCollapsed, 'active': highlighted()}" [routerLink]="link()" [fragment]="fragment()">
+      <a [id]="id()" class="side-nav-item" href="javascript:void(0);" [ngClass]="{'closed': isSideNavCollapsed, 'active': highlighted()}" [routerLink]="link()" [fragment]="fragment()" (click)="collapseNavIfApplicable()">
         <ng-container [ngTemplateOutlet]="inner" />
       </a>
     } @else {
-      <a [id]="id()" class="side-nav-item" href="javascript:void(0);" [ngClass]="{'closed': isSideNavCollapsed, 'active': highlighted()}" [routerLink]="link()" [queryParams]="queryParams()">
+      <a [id]="id()" class="side-nav-item" href="javascript:void(0);" [ngClass]="{'closed': isSideNavCollapsed, 'active': highlighted()}" [routerLink]="link()" [queryParams]="queryParams()" (click)="collapseNavIfApplicable()">
         <ng-container [ngTemplateOutlet]="inner" />
       </a>
     }

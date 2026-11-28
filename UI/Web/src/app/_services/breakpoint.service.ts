@@ -63,6 +63,12 @@ export class BreakpointService {
   readonly isDesktopOrBelow = computed(() => this.activeBreakpoint() <= Breakpoint.Desktop); // Always true
   readonly isDesktopOrAbove = computed(() => this.activeBreakpoint() >= Breakpoint.Desktop);
   readonly currentWidth = this.windowWidth.asReadonly();
+  /**
+   * Whether the open side nav covers the page (with the dark overlay) rather than sitting beside it. Matches the
+   * `max-width: $grid-breakpoints-lg` (992px) block in theme/components/_sidenav.scss - keep the two in step.
+   * Wider than isMobile, so a tablet or narrow window counts too.
+   */
+  readonly isSideNavOverlay = computed(() => this.windowWidth() <= 992);
 
   constructor() {
     this.initResizeListener();
