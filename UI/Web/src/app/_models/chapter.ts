@@ -55,6 +55,11 @@ export interface Chapter extends IHasCast, IHasReadingTime, IHasCover, IHasProgr
    * The titles of the books an omnibus holds, separated by "; ". Empty when it is not an omnibus.
    */
   omnibusContents: string;
+  /**
+   * The book's external ids other than the ISBN, as "scheme:id" pairs separated by commas
+   * ("amazon:B005LDTPOS,goodreads:132299490"). Only ids are stored; links are built when shown.
+   */
+  identifiers: string;
   lastReadingProgress: string;
   sortOrder: number;
 
