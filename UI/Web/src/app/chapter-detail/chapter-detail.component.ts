@@ -38,7 +38,9 @@ import {LibraryType} from "../_models/library/library";
 import {ThemeService} from "../_services/theme.service";
 import {ColorscapeService} from "../_services/colorscape.service";
 import {ColorScapeKind} from "../_models/theme/colorscape";
-import {TranslocoDirective} from "@jsverse/transloco";
+import {translate, TranslocoDirective} from "@jsverse/transloco";
+import {SeriesRemovedEvent} from "../_models/events/series-removed-event";
+import {ToastrService} from "@openng/ngx-toastr";
 import {BulkSelectionService} from "../cards/bulk-selection.service";
 import {ReaderService} from "../_services/reader.service";
 import {AccountService} from "../_services/account.service";
@@ -146,6 +148,7 @@ export class ChapterDetailComponent implements OnInit {
   private readonly readingListService = inject(ReadingListService);
   protected readonly breakpointService = inject(BreakpointService);
   private readonly messageHub = inject(MessageHubService);
+  private readonly toastr = inject(ToastrService);
   private readonly actionFactoryService = inject(ActionFactoryService);
   private readonly location = inject(Location);
   private readonly annotationService = inject(AnnotationService);
@@ -248,6 +251,12 @@ export class ChapterDetailComponent implements OnInit {
 
         // This series has been deleted from disk, redirect to series
         this.router.navigate(['library', this.libraryId(), 'series', this.seriesId()]);
+      } else if (event.event === EVENTS.SeriesRemoved) {
+        // A delete that empties the series deletes it and sends only SeriesRemoved (no ChapterRemoved)
+        const removedEvent = event.payload as SeriesRemovedEvent;
+        if (removedEvent.seriesId !== this.seriesId()) return;
+        this.toastr.info(translate('errors.series-doesnt-exist'));
+        this.router.navigateByUrl('/home');
       }
     });
 

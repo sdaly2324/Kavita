@@ -66,6 +66,8 @@ import {EVENTS, MessageHubService} from "../_services/message-hub.service";
 import {CoverUpdateEvent} from "../_models/events/cover-update-event";
 import {ChapterRemovedEvent} from "../_models/events/chapter-removed-event";
 import {VolumeRemovedEvent} from "../_models/events/volume-removed-event";
+import {SeriesRemovedEvent} from "../_models/events/series-removed-event";
+import {ToastrService} from "@openng/ngx-toastr";
 import {CardActionablesComponent} from "../_single-module/card-actionables/card-actionables.component";
 import {BulkOperationsComponent} from "../cards/bulk-operations/bulk-operations.component";
 import {CoverImageComponent} from "../_single-module/cover-image/cover-image.component";
@@ -184,6 +186,7 @@ export class VolumeDetailComponent implements OnInit {
   protected readonly utilityService = inject(UtilityService);
   private readonly readingListService = inject(ReadingListService);
   private readonly messageHub = inject(MessageHubService);
+  private readonly toastr = inject(ToastrService);
   private readonly location = inject(Location);
   private readonly chapterService = inject(ChapterService);
   private readonly annotationService = inject(AnnotationService);
@@ -397,6 +400,12 @@ export class VolumeDetailComponent implements OnInit {
 
         // remove the chapter from the tab
         this.navigateToSeries();
+      } else if (event.event === EVENTS.SeriesRemoved) {
+        // Deleting a series' last volume deletes the series and sends only SeriesRemoved (no VolumeRemoved)
+        const removedEvent = event.payload as SeriesRemovedEvent;
+        if (removedEvent.seriesId !== this.seriesId()) return;
+        this.toastr.info(translate('errors.series-doesnt-exist'));
+        this.router.navigateByUrl('/home');
       }
     });
 
