@@ -523,7 +523,10 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
     this.bulkSelectionService.registerContext(() => ({ seriesId: this.seriesId(), libraryId: this.libraryId(), libraryType: this.libraryType() }));
     this.bulkSelectionService.registerPostAction((res: ActionResult<Volume[] | Chapter[]>) => {
       if (res.effect === 'none') return;
-      if (res.effect === 'reload') {
+      // 'remove' reloads through the debounced page load, not an immediate continue-point fetch: when the books removed
+      // were the series' last ones the server deletes the series and SeriesRemoved navigates away first, which cancels the
+      // pending load - an immediate fetch would 404 into a "That url does not exist" toast
+      if (res.effect === 'reload' || res.effect === 'remove') {
         this.loadPageSource.next(false);
         return;
       }
