@@ -1166,6 +1166,18 @@ public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepo
             }
         }
 
+        // Same count as every other series card: read it through the SeriesDto mapping, not a copy of its rule
+        var seriesIds = seriesMap.Keys.ToList();
+        var bookCounts = await context.Series
+            .Where(s => seriesIds.Contains(s.Id))
+            .ProjectTo<SeriesDto>(mapper.ConfigurationProvider)
+            .Select(s => new { s.Id, s.BookCount })
+            .ToDictionaryAsync(x => x.Id, x => x.BookCount, ct);
+        foreach (var grouped in seriesMap.Values)
+        {
+            grouped.BookCount = bookCounts.GetValueOrDefault(grouped.SeriesId);
+        }
+
         return seriesMap.Values.ToList();
     }
 

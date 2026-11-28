@@ -63,6 +63,10 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
    * Number of words in the series
    */
   wordCount: number;
+  /**
+   * How many books the series holds (see SeriesDto.BookCount on the server). The count badge on every series card.
+   */
+  bookCount: number;
   minHoursToRead: number;
   maxHoursToRead: number;
   avgHoursToRead: number;

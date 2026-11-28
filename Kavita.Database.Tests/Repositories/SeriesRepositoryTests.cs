@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Kavita.API.Database;
 using Kavita.Common.Extensions;
 using Kavita.Models.Builders;
+using Kavita.Models.Constants;
 using Kavita.Models.Entities;
 using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.Metadata;
@@ -417,6 +418,169 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         var series = await unitOfWork.SeriesRepository.GetSeriesByFolderPathAsync(library.Id, Root + "Other/Cooking");
 
         Assert.Equal(2, series.Count);
+    }
+
+    #endregion
+
+    #region BookCount
+
+    private static Volume VolumeOfBooks(string volumeNumber, int books, bool isSpecial = false)
+    {
+        var volume = new VolumeBuilder(volumeNumber).Build();
+        for (var i = 1; i <= books; i++)
+        {
+            volume.Chapters.Add(new ChapterBuilder(isSpecial ? ParserConstants.DefaultChapter : i.ToString())
+                .WithIsSpecial(isSpecial)
+                .Build());
+        }
+        return volume;
+    }
+
+    /// <summary>
+    /// A library with the given series, readable by a new user. Returns that user's id.
+    /// </summary>
+    private static async Task<int> AddReadableLibrary(IUnitOfWork unitOfWork, DataContext context, params Series[] series)
+    {
+        var builder = new LibraryBuilder("Book Count", LibraryType.Book)
+            .WithIncludeInDashboard(true)
+            .WithFolderPath(new FolderPathBuilder(Root + "data/books/").Build());
+        foreach (var s in series)
+        {
+            builder.WithSeries(s);
+        }
+        var library = builder.Build();
+        unitOfWork.LibraryRepository.Add(library);
+        await unitOfWork.CommitAsync();
+
+        var user = new AppUserBuilder("reader", "reader@example.com").WithLibrary(library).Build();
+        context.AppUser.Add(user);
+        await context.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private async Task<int> BookCountOf(Series series)
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var userId = await AddReadableLibrary(unitOfWork, context, series);
+
+        var dto = Assert.Single(await unitOfWork.SeriesRepository.GetSeriesDtoForIdsAsync([series.Id], userId));
+        return dto.BookCount;
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_CountsOneBookPerVolume()
+    {
+        var series = new SeriesBuilder("The Defenders of Shannara").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("2", 1))
+            .WithVolume(VolumeOfBooks("3", 1))
+            .Build();
+
+        Assert.Equal(3, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_CountsComicIssuesInOneVolume()
+    {
+        var series = new SeriesBuilder("Man-Eating Cow").WithFormat(MangaFormat.Archive)
+            .WithVolume(VolumeOfBooks(ParserConstants.LooseLeafVolume, 3))
+            .Build();
+
+        Assert.Equal(3, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_SkipsSpecials()
+    {
+        var series = new SeriesBuilder("Kleopatra").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("2", 1))
+            .WithVolume(VolumeOfBooks(ParserConstants.SpecialVolume, 1, isSpecial: true))
+            .Build();
+
+        Assert.Equal(2, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_IsOneForASingleBook()
+    {
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .Build();
+
+        Assert.Equal(1, await BookCountOf(series));
+    }
+
+    /// <summary>
+    /// The scanner stores a book with no volume number as a special in the special volume.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_BookCount_CountsAStandaloneBookStoredAsASpecial()
+    {
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks(ParserConstants.LooseLeafVolume, 1, isSpecial: true))
+            .Build();
+
+        Assert.Equal(1, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_CountsSpecialsWhenTheSeriesHasNothingElse()
+    {
+        var series = new SeriesBuilder("Unnumbered Pair").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks(ParserConstants.LooseLeafVolume, 2, isSpecial: true))
+            .Build();
+
+        Assert.Equal(2, await BookCountOf(series));
+    }
+
+    [Fact]
+    public async Task SeriesDto_BookCount_IsZeroForASeriesWithNoBooks()
+    {
+        var series = new SeriesBuilder("Empty").WithFormat(MangaFormat.Epub).Build();
+
+        Assert.Equal(0, await BookCountOf(series));
+    }
+
+    /// <summary>
+    /// The Recently Updated card shows the whole series' size, not how many books arrived in the last 12 days
+    /// (Sean, 2026-11-27: the same series must show the same number on every card).
+    /// </summary>
+    [Fact]
+    public async Task RecentlyUpdated_BookCount_IsWholeSeries_NotJustRecentBooks()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var series = new SeriesBuilder("The Defenders of Shannara").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("2", 1))
+            .WithVolume(VolumeOfBooks("3", 1))
+            .Build();
+        var monthAgo = DateTime.Now.AddDays(-30);
+        foreach (var chapter in series.Volumes.Where(v => v.Name != "3").SelectMany(v => v.Chapters))
+        {
+            chapter.Created = monthAgo;
+            chapter.CreatedUtc = monthAgo.ToUniversalTime();
+        }
+        var userId = await AddReadableLibrary(unitOfWork, context, series);
+
+        var grouped = Assert.Single(await unitOfWork.SeriesRepository.GetRecentlyUpdatedSeriesAsync(userId, null));
+
+        Assert.Equal(3, grouped.BookCount);
+        Assert.Equal(1, grouped.Count); // still "added recently", for API clients that read it
+    }
+
+    [Fact]
+    public async Task RecentlyUpdated_BookCount_CountsAStandaloneBookStoredAsASpecial()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks(ParserConstants.LooseLeafVolume, 1, isSpecial: true))
+            .Build();
+        var userId = await AddReadableLibrary(unitOfWork, context, series);
+
+        var grouped = Assert.Single(await unitOfWork.SeriesRepository.GetRecentlyUpdatedSeriesAsync(userId, null));
+
+        Assert.Equal(1, grouped.BookCount);
     }
 
     #endregion

@@ -102,7 +102,7 @@ export class CardConfigFactory {
       progressFunc: (s) => ({ pages: s.pages, pagesRead: s.pagesRead }),
 
       formatBadgeFunc: (s) => s.format,
-      countFunc: () => 0,
+      countFunc: (s) => s.bookCount,
       showErrorFunc: (s) => s.pages === 0,
       ariaLabelFunc: (s) => s.name,
 
@@ -417,7 +417,7 @@ export class CardConfigFactory {
       progressFunc: (s) => ({ pages: 0, pagesRead: 0 }),
 
       formatBadgeFunc: (s) => s.format,
-      countFunc: (s) => s.count,
+      countFunc: (s) => s.bookCount,
       showErrorFunc: (s) => false,
       ariaLabelFunc: (s) => s.seriesName,
 

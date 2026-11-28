@@ -13,5 +13,12 @@ export interface SeriesGroup {
     chapterId: number;
     format: MangaFormat;
     id: number;  // This is UI only, sent from backend but has no relation to any entity
+    /**
+     * Books added recently (last 12 days). Not shown; the badge uses bookCount.
+     */
     count: number;
+    /**
+     * How many books the whole series holds, the same number every series card shows.
+     */
+    bookCount: number;
 }

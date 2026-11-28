@@ -44,6 +44,13 @@ public class AutoMapperSeriesProfile : Profile
             .ForMember(dest => dest.HasUserRated,
                 opt => opt.MapFrom(src =>
                     src.Ratings
-                        .Any(r => r.AppUserId == userId && r.HasBeenRated)));
+                        .Any(r => r.AppUserId == userId && r.HasBeenRated)))
+            // The regular chapters are the books; a series with none (a lone unnumbered book is stored as a
+            // special) counts its specials instead. The one definition: GetRecentlyUpdatedSeriesAsync reads it from here.
+            .ForMember(dest => dest.BookCount,
+                opt => opt.MapFrom(src =>
+                    src.Volumes.SelectMany(v => v.Chapters).Any(c => !c.IsSpecial)
+                        ? src.Volumes.SelectMany(v => v.Chapters).Count(c => !c.IsSpecial)
+                        : src.Volumes.SelectMany(v => v.Chapters).Count()));
     }
 }

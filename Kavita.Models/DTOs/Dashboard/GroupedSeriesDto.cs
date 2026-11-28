@@ -33,4 +33,7 @@ public sealed record GroupedSeriesDto
     /// Number of items that are updated. This provides a sort of grouping when multiple chapters are added per Volume/Series
     /// </summary>
     public int Count { get; set; }
+    /// <inheritdoc cref="SeriesDto.BookCount"/>
+    /// <remarks>The whole series, not just the recently added books that <see cref="Count"/> counts.</remarks>
+    public int BookCount { get; set; }
 }
