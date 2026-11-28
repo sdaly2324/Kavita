@@ -1,4 +1,5 @@
 import {ChangeDetectionStrategy, Component, computed, effect, inject, input, signal} from '@angular/core';
+import {DateTime} from 'luxon';
 import {CarouselReelComponent} from '../../carousel/_components/carousel-reel/carousel-reel.component';
 import {PersonBadgeComponent} from '../../shared/person-badge/person-badge.component';
 import {TranslocoDirective} from '@jsverse/transloco';
@@ -40,7 +41,9 @@ export interface BasicMetadataInfo {
   readingTime?: IHasReadingTime | null;
   pages?: number | null;
   words?: number | null;
+  /** UTC, as the server sends it (no zone marker) */
   addedAt?: string | null;
+  /** UTC, as the server sends it (no zone marker); shown as "x ago" */
   updatedAt?: string | null;
   kavitaId?: number | null;
   sortOrder?: number | null;
@@ -122,6 +125,16 @@ export class DetailsTabComponent {
   languageName = signal<string | null>(null);
   languageDisplay = computed(() => {
     return this.languageName() ?? this.basicMetadata()?.language;
+  });
+  /**
+   * updatedAt as a real point in time. The server's UTC strings carry no "Z", and the time-difference pipe would read
+   * them as local time (US Eastern showed a book updated "in 5 hours").
+   */
+  updatedAt = computed(() => {
+    const utc = this.basicMetadata()?.updatedAt;
+    if (!utc) return null;
+    if (utc.startsWith('0001-01-01')) return utc; // the pipe shows the server's empty date as "Never"
+    return DateTime.fromISO(utc, {zone: 'utc'}).toJSDate();
   });
 
   constructor() {
