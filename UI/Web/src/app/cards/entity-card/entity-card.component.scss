@@ -7,6 +7,9 @@
   --source-badge-text-color: var(--btn-primary-text-color);
   --omnibus-badge-bg-color: #5e35b1;
   --omnibus-badge-text-color: #fff;
+  --missing-badge-bg-color: #c62828;
+  --coming-badge-bg-color: #1565c0;
+  --stub-badge-text-color: #fff;
 }
 
 .source-badge {
@@ -184,10 +187,31 @@
 .overlay {
   position: relative;
 
+  // A column, so the missing (red) and coming (blue) badges stack under the book count (green).
+  // Starts below the not-read triangle in the corner (.not-read-badge), which the green badge used to touch.
   .count {
     position: absolute;
-    top: 0.3125rem;
+    top: calc(var(--card-progress-triangle-size) * 0.75);
     right: 0.625rem;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch; // every badge as wide as the widest, so the stack lines up
+    gap: 0.25rem;
+
+    .badge {
+      text-align: center;
+      font-variant-numeric: tabular-nums; // a 1 as wide as a 3
+    }
+
+    .missing-count {
+      background-color: var(--missing-badge-bg-color);
+      color: var(--stub-badge-text-color);
+    }
+
+    .coming-count {
+      background-color: var(--coming-badge-bg-color);
+      color: var(--stub-badge-text-color);
+    }
   }
 
   // Mirrors .count on the other side: how many books an omnibus holds

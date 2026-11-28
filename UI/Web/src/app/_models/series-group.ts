@@ -21,4 +21,12 @@ export interface SeriesGroup {
      * How many books the whole series holds, the same number every series card shows.
      */
     bookCount: number;
+    /**
+     * How many of the series' books are Missing stubs, the same red badge every series card shows.
+     */
+    missingCount: number;
+    /**
+     * How many of the series' books are Coming stubs, the same blue badge every series card shows.
+     */
+    comingCount: number;
 }

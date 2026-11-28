@@ -2184,7 +2184,9 @@
         "cannot-read": "Cannot Read",
         "select": "Select",
         "read": "read",
-        "omnibus-count": "Omnibus of {{count}} books"
+        "omnibus-count": "Omnibus of {{count}} books",
+        "missing-count": "{{count}} missing",
+        "coming-count": "{{count}} coming"
     },
 
     "details-tab": {

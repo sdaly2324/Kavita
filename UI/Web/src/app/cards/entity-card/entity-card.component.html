@@ -57,9 +57,18 @@
         </div>
       }
 
-      @if (count() > 1) {
+      <!-- Top-right column: green book count, then red missing, then blue coming; a hidden one leaves no gap -->
+      @if (count() > 1 || missingCount() > 0 || comingCount() > 0) {
         <div class="count">
-          <span class="badge bg-primary">{{ count() }}</span>
+          @if (count() > 1) {
+            <span class="badge bg-primary">{{ count() }}</span>
+          }
+          @if (missingCount() > 0) {
+            <span class="badge missing-count" [attr.aria-label]="t('missing-count', {count: missingCount()})">{{ missingCount() }}</span>
+          }
+          @if (comingCount() > 0) {
+            <span class="badge coming-count" [attr.aria-label]="t('coming-count', {count: comingCount()})">{{ comingCount() }}</span>
+          }
         </div>
       }
 

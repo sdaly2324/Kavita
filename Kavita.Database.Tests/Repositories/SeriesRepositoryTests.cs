@@ -6,6 +6,7 @@ using Kavita.API.Database;
 using Kavita.Common.Extensions;
 using Kavita.Models.Builders;
 using Kavita.Models.Constants;
+using Kavita.Models.DTOs;
 using Kavita.Models.Entities;
 using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.Metadata;
@@ -458,14 +459,15 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         return user.Id;
     }
 
-    private async Task<int> BookCountOf(Series series)
+    private async Task<SeriesDto> SeriesDtoOf(Series series)
     {
         var (unitOfWork, context, _) = await CreateDatabase();
         var userId = await AddReadableLibrary(unitOfWork, context, series);
 
-        var dto = Assert.Single(await unitOfWork.SeriesRepository.GetSeriesDtoForIdsAsync([series.Id], userId));
-        return dto.BookCount;
+        return Assert.Single(await unitOfWork.SeriesRepository.GetSeriesDtoForIdsAsync([series.Id], userId));
     }
+
+    private async Task<int> BookCountOf(Series series) => (await SeriesDtoOf(series)).BookCount;
 
     [Fact]
     public async Task SeriesDto_BookCount_CountsOneBookPerVolume()
@@ -605,6 +607,134 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         var grouped = Assert.Single(await unitOfWork.SeriesRepository.GetRecentlyUpdatedSeriesAsync(userId, null));
 
         Assert.Equal(1, grouped.BookCount);
+    }
+
+    #endregion
+
+    #region MissingCount / ComingCount
+
+    /// <summary>
+    /// Tags the chapters of the given volumes (by index) with a genre, like a [MISSING] / [COMING] stub file is.
+    /// </summary>
+    private static void TagVolumes(Series series, Genre genre, params int[] volumeIndexes)
+    {
+        foreach (var index in volumeIndexes)
+        {
+            foreach (var chapter in series.Volumes[index].Chapters)
+            {
+                chapter.Genres.Add(genre);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A 6-book series: books 1-3 owned, 4-5 Missing stubs, 6 a Coming stub.
+    /// </summary>
+    private static Series SeriesWithStubs(Genre missing, Genre coming)
+    {
+        var builder = new SeriesBuilder("The Dresden Files").WithFormat(MangaFormat.Epub);
+        for (var i = 1; i <= 6; i++)
+        {
+            builder.WithVolume(VolumeOfBooks(i.ToString(), 1));
+        }
+        var series = builder.Build();
+        TagVolumes(series, missing, 3, 4);
+        TagVolumes(series, coming, 5);
+        return series;
+    }
+
+    [Fact]
+    public async Task SeriesDto_MissingAndComingCounts_CountTheStubsByGenre()
+    {
+        var dto = await SeriesDtoOf(SeriesWithStubs(new GenreBuilder("Missing").Build(), new GenreBuilder("Coming").Build()));
+
+        Assert.Equal(2, dto.MissingCount);
+        Assert.Equal(1, dto.ComingCount);
+    }
+
+    /// <summary>
+    /// Sean, 2026-11-28: the green count keeps counting every book, stubs included.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_BookCount_StillIncludesTheStubs()
+    {
+        var dto = await SeriesDtoOf(SeriesWithStubs(new GenreBuilder("Missing").Build(), new GenreBuilder("Coming").Build()));
+
+        Assert.Equal(6, dto.BookCount);
+    }
+
+    [Fact]
+    public async Task SeriesDto_MissingAndComingCounts_AreZeroWithoutStubs()
+    {
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("2", 1))
+            .Build();
+        TagVolumes(series, new GenreBuilder("Fantasy").Build(), 0, 1);
+
+        var dto = await SeriesDtoOf(series);
+
+        Assert.Equal(0, dto.MissingCount);
+        Assert.Equal(0, dto.ComingCount);
+    }
+
+    /// <summary>
+    /// A stub with no volume number is stored as a special, like any unnumbered book.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_MissingCount_CountsAStubStoredAsASpecial()
+    {
+        var series = new SeriesBuilder("Kleopatra").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks(ParserConstants.SpecialVolume, 1, isSpecial: true))
+            .Build();
+        TagVolumes(series, new GenreBuilder("Missing").Build(), 1);
+
+        Assert.Equal(1, (await SeriesDtoOf(series)).MissingCount);
+    }
+
+    /// <summary>
+    /// Kavita matches genres by their normalized title, so a stub spelling it "MISSING" still counts.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_MissingCount_IgnoresTheGenresSpelling()
+    {
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .Build();
+        TagVolumes(series, new GenreBuilder("MISSING").Build(), 0);
+
+        Assert.Equal(1, (await SeriesDtoOf(series)).MissingCount);
+    }
+
+    /// <summary>
+    /// A stub also carries its series' real genre (folder genre); it is still one missing book, not two.
+    /// </summary>
+    [Fact]
+    public async Task SeriesDto_MissingCount_CountsAStubWithOtherGenresOnce()
+    {
+        var series = new SeriesBuilder("Time Cat").WithFormat(MangaFormat.Epub)
+            .WithVolume(VolumeOfBooks("1", 1))
+            .WithVolume(VolumeOfBooks("2", 1))
+            .Build();
+        TagVolumes(series, new GenreBuilder("Fantasy").Build(), 0, 1);
+        TagVolumes(series, new GenreBuilder("Missing").Build(), 1);
+
+        Assert.Equal(1, (await SeriesDtoOf(series)).MissingCount);
+    }
+
+    [Fact]
+    public async Task RecentlyUpdated_CarriesTheMissingAndComingCounts()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var userId = await AddReadableLibrary(unitOfWork, context,
+            SeriesWithStubs(new GenreBuilder("Missing").Build(), new GenreBuilder("Coming").Build()));
+
+        var grouped = Assert.Single(await unitOfWork.SeriesRepository.GetRecentlyUpdatedSeriesAsync(userId, null));
+
+        Assert.Equal(2, grouped.MissingCount);
+        Assert.Equal(1, grouped.ComingCount);
+        Assert.Equal(6, grouped.BookCount);
     }
 
     #endregion
