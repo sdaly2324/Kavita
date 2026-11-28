@@ -103,6 +103,7 @@ public class PdfComicInfoExtractor(ILogger<IBookService> logger)
         info.Volume     = MaybeGetMetadata(metadata, "Volume") ?? string.Empty;
         info.OmnibusCount    = ComicInfo.ParseOmnibusCount(MaybeGetMetadata(metadata, "OmnibusCount"));
         info.OmnibusContents = MaybeGetMetadata(metadata, "OmnibusContents") ?? string.Empty;
+        info.Identifiers     = MaybeGetMetadata(metadata, "Identifiers") ?? string.Empty;
 
         // If this is a single book and not a collection, set publication status to Completed
         if (string.IsNullOrEmpty(info.Volume) && Scanner.Parser.IsLooseLeafVolume(Scanner.Parser.ParseVolume(filePath, LibraryType.Manga)))

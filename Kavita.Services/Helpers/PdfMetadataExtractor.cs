@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using Kavita.API.Services;
+using Kavita.Models.Metadata;
 using Microsoft.Extensions.Logging;
 
 namespace Kavita.Services.Helpers;
@@ -1581,6 +1582,7 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
         ns.AddNamespace("pdfx", "http://ns.adobe.com/pdfx/1.3/");
         ns.AddNamespace("prism", "http://prismstandard.org/namespaces/basic/2.0/");
         ns.AddNamespace("xmp", "http://ns.adobe.com/xap/1.0/");
+        ns.AddNamespace("xmpidq", "http://ns.adobe.com/xmp/Identifier/qual/1.0/");
 
         SetMetadata("CreationDate",
             GetTextFromXmlNode(metaDoc, ns, "//dc:date")
@@ -1596,6 +1598,29 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
         SetMetadata("TitleSort", GetTextFromXmlNode(metaDoc, ns, "//calibre:title_sort"));
         SetMetadata("Series", GetTextFromXmlNode(metaDoc, ns, "//calibre:series/rdf:value"));
         SetMetadata("Volume", GetTextFromXmlNode(metaDoc, ns, "//calibreSI:series_index"));
+        SetMetadata("Identifiers", GetIdentifiersFromXml(metaDoc, ns));
+    }
+
+    /// <summary>
+    /// The Amazon, Goodreads... ids of the <c>xmp:Identifier</c> bag (each an <c>xmpidq:Scheme</c> + <c>rdf:value</c>
+    /// pair) plus the <c>prism:issn</c>, as a <see cref="BookIdentifiers"/> list; null when there are none.
+    /// </summary>
+    private static string? GetIdentifiersFromXml(XmlDocument doc, XmlNamespaceManager ns)
+    {
+        var identifiers = string.Empty;
+        var items = doc.DocumentElement?.SelectNodes("//xmp:Identifier//rdf:li", ns);
+        if (items != null)
+        {
+            foreach (XmlNode item in items)
+            {
+                var scheme = item.SelectSingleNode(".//xmpidq:Scheme", ns)?.InnerText;
+                if (scheme == null) continue;
+                identifiers = BookIdentifiers.Add(identifiers, scheme, item.SelectSingleNode(".//rdf:value", ns)?.InnerText);
+            }
+        }
+
+        identifiers = BookIdentifiers.Add(identifiers, "issn", GetTextFromXmlNode(doc, ns, "//prism:issn"));
+        return identifiers.Length > 0 ? identifiers : null;
     }
 
     private delegate bool DictionaryHandler(string key, PdfLexer.Token value);

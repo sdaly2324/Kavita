@@ -61,6 +61,12 @@ public class ComicInfo
     /// <remarks>Same sources as <see cref="OmnibusCount"/>: <c>OmnibusContents</c>, <c>kavita:omnibus-contents</c>,
     /// <c>/OmnibusContents</c>.</remarks>
     public string OmnibusContents { get; set; } = string.Empty;
+    /// <summary>
+    /// External identifiers other than the ISBN, as a <see cref="BookIdentifiers"/> list (<c>amazon:B005LDTPOS,upc:725130260130</c>).
+    /// </summary>
+    /// <remarks>Filled by the readers: EPUB <c>dc:identifier</c>, PDF XMP <c>xmp:Identifier</c> and
+    /// <c>prism:issn</c>, and a comic's <see cref="GTIN"/> when it is a UPC rather than an ISBN.</remarks>
+    public string Identifiers { get; set; } = string.Empty;
 
     /// <summary>
     /// <see cref="OmnibusCount"/> from the text a book file stores it as; anything but a positive whole number is 0.

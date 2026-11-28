@@ -111,6 +111,17 @@ export class DetailsTabComponent {
 
     return (this.entity() as Chapter).isbn;
   });
+  /**
+   * A book's Amazon, Goodreads, LCCN... ids (Chapter.identifiers). A volume that is one book (a numbered EPUB/PDF's
+   * own page) shows that book's.
+   */
+  identifiers = computed(() => {
+    const entity = this.entity();
+    if (entity?.hasOwnProperty('identifiers')) return (entity as Chapter).identifiers;
+
+    const chapters = (entity as Volume | undefined)?.chapters;
+    return chapters?.length === 1 ? chapters[0].identifiers : null;
+  });
   languageName = signal<string | null>(null);
   languageDisplay = computed(() => {
     return this.languageName() ?? this.basicMetadata()?.language;
