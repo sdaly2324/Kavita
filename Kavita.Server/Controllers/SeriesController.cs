@@ -15,6 +15,7 @@ using Kavita.Common.Helpers;
 using Kavita.Models.Constants;
 using Kavita.Models.DTOs;
 using Kavita.Models.DTOs.Dashboard;
+using Kavita.Models.DTOs.Deletion;
 using Kavita.Models.DTOs.Filtering.v2;
 using Kavita.Models.DTOs.Filtering.v2.Requests;
 using Kavita.Models.DTOs.Metadata.Matching;
@@ -48,7 +49,8 @@ public class SeriesController(
     ILocalizationService localizationService,
     IExternalMetadataService externalMetadataService,
     IHostEnvironment environment,
-    IImageFileService imageFileService)
+    IImageFileService imageFileService,
+    IDeletedFilesService deletedFilesService)
     : BaseApiController
 {
     private readonly IEasyCachingProvider _externalSeriesCacheProvider = cachingProviderFactory.GetCachingProvider(EasyCacheProfiles.KavitaPlusExternalSeries);
@@ -97,11 +99,17 @@ public class SeriesController(
     /// <returns>If the series was deleted or not</returns>
     [HttpDelete("{seriesId}")]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
-    public async Task<ActionResult<bool>> DeleteSeries(int seriesId)
+    public async Task<ActionResult<bool>> DeleteSeries(int seriesId, [FromQuery] bool moveFiles = false)
     {
         var username = Username!;
         var ct = HttpContext.RequestAborted;
         logger.LogInformation("Series {SeriesId} is being deleted by {UserName}", seriesId, username.Sanitize());
+
+        if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                DeleteScope.Series, [seriesId], ct) is { } moveError)
+        {
+            return BadRequest(moveError);
+        }
 
         return Ok(await seriesService.DeleteMultipleSeries([seriesId], ct));
     }
@@ -113,11 +121,17 @@ public class SeriesController(
     /// <returns></returns>
     [HttpPost("delete-multiple")]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
-    public async Task<ActionResult> DeleteMultipleSeries(DeleteSeriesDto dto)
+    public async Task<ActionResult> DeleteMultipleSeries(DeleteSeriesDto dto, [FromQuery] bool moveFiles = false)
     {
         var username = Username!;
         var ct = HttpContext.RequestAborted;
         logger.LogInformation("Series {@SeriesId} is being deleted by {UserName}", dto.SeriesIds, username.Sanitize());
+
+        if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                DeleteScope.Series, [..dto.SeriesIds], ct) is { } moveError)
+        {
+            return BadRequest(moveError);
+        }
 
         if (await seriesService.DeleteMultipleSeries(dto.SeriesIds, ct)) return Ok(true);
 

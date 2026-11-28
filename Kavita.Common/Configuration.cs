@@ -81,6 +81,11 @@ public static class Configuration
     /// </summary>
     public static string KepubifyPath => GetKepubifyPath(GetAppSettingFilename());
 
+    /// <summary>
+    /// Where a delete that moves files puts them. Empty means moving files is off. Never written by Kavita, only the host sets it
+    /// </summary>
+    public static string DeletedFilesDirectory => GetDeletedFilesDirectory(GetAppSettingFilename());
+
     private static string GetAppSettingFilename()
     {
         if (!string.IsNullOrEmpty(AppSettingsFilename))
@@ -359,6 +364,24 @@ public static class Configuration
     }
     #endregion
 
+    #region DeletedFilesDirectory
+    private static string GetDeletedFilesDirectory(string filePath)
+    {
+        try
+        {
+            var json = File.ReadAllText(filePath);
+            var jsonObj = JsonSerializer.Deserialize<AppSettings>(json);
+            return jsonObj?.DeletedFilesDirectory ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Error reading app settings: " + ex.Message);
+        }
+
+        return string.Empty;
+    }
+    #endregion
+
     #region OIDC
 
     private static OpenIdConnectSettings GetOpenIdConnectSettings(string filePath)
@@ -412,6 +435,8 @@ public static class Configuration
         public bool AllowIFraming { get; init; } = false;
         // ReSharper disable once MemberHidesStaticFromOuterClass
         public string KepubifyPath { get; init; } = string.Empty;
+        // ReSharper disable once MemberHidesStaticFromOuterClass
+        public string DeletedFilesDirectory { get; init; } = string.Empty;
         public OpenIdConnectSettings OpenIdConnectSettings { get; set; } = new();
         [JsonExtensionData]
         public Dictionary<string, JsonElement> ExtensionData { get; set; }

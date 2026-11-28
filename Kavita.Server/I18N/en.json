@@ -118,6 +118,8 @@
     "no-series": "Could not get series for Library",
     "no-series-collection": "Could not get series for Collection",
     "generic-series-delete": "There was an issue deleting the series",
+    "deleted-folder-not-set": "No deleted folder is set (DeletedFilesDirectory in appsettings). Nothing was deleted.",
+    "delete-move-failed": "Could not move the files to the deleted folder; nothing was deleted: {0}",
     "generic-series-update": "There was an error with updating the series",
     "series-updated": "Successfully updated",
     "update-metadata-fail": "Could not update metadata",

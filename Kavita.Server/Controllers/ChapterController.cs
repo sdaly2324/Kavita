@@ -10,6 +10,7 @@ using Kavita.API.Services.SignalR;
 using Kavita.Common.Extensions;
 using Kavita.Models.Constants;
 using Kavita.Models.DTOs;
+using Kavita.Models.DTOs.Deletion;
 using Kavita.Models.DTOs.SignalR;
 using Kavita.Models.Entities;
 using Kavita.Models.Entities.Enums;
@@ -30,7 +31,8 @@ public class ChapterController(
     ILocalizationService localizationService,
     IEventHub eventHub,
     IEntityNamingService namingService,
-    ILogger<ChapterController> logger)
+    ILogger<ChapterController> logger,
+    IDeletedFilesService deletedFilesService)
     : BaseApiController
 {
 
@@ -122,11 +124,12 @@ public class ChapterController(
     /// Removes a Chapter
     /// </summary>
     /// <param name="chapterId"></param>
+    /// <param name="moveFiles">Also move the chapter's files into the deleted folder (DeletedFilesDirectory) first</param>
     /// <returns></returns>
     [HttpDelete]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
     [DisallowRole(PolicyConstants.ReadOnlyRole)]
-    public async Task<ActionResult<bool>> DeleteChapter(int chapterId)
+    public async Task<ActionResult<bool>> DeleteChapter(int chapterId, [FromQuery] bool moveFiles = false)
     {
         var ct = HttpContext.RequestAborted;
         var chapter = await unitOfWork.ChapterRepository.GetChapterAsync(chapterId,
@@ -136,6 +139,12 @@ public class ChapterController(
 
         var vol = await unitOfWork.VolumeRepository.GetVolumeByIdAsync(chapter.VolumeId, VolumeIncludes.Chapters, ct);
         if (vol == null) return BadRequest(await localizationService.TranslateAsync(UserId, "volume-doesnt-exist"));
+
+        if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                DeleteScope.Chapters, [chapterId], ct) is { } moveError)
+        {
+            return BadRequest(moveError);
+        }
 
         // If there is only 1 chapter within the volume, then we need to remove the volume
         var needToRemoveVolume = vol.Chapters.Count == 1;
@@ -180,10 +189,12 @@ public class ChapterController(
     /// </summary>
     /// <param name="seriesId">The ID of the series</param>
     /// <param name="dto">The IDs of the chapters to be deleted</param>
+    /// <param name="moveFiles">Also move the chapters' files into the deleted folder (DeletedFilesDirectory) first</param>
     /// <returns></returns>
     [HttpPost("delete-multiple")]
     [Authorize(Policy = PolicyGroups.AdminPolicy)]
-    public async Task<ActionResult<bool>> DeleteMultipleChapters([FromQuery] int seriesId, DeleteChaptersDto dto)
+    public async Task<ActionResult<bool>> DeleteMultipleChapters([FromQuery] int seriesId, DeleteChaptersDto dto,
+        [FromQuery] bool moveFiles = false)
     {
         var ct = HttpContext.RequestAborted;
         try
@@ -224,6 +235,12 @@ public class ChapterController(
                     // Remove only the specified chapters
                     unitOfWork.ChapterRepository.Remove(chaptersToDelete);
                 }
+            }
+
+            if (moveFiles && await deletedFilesService.MoveFilesToDeletedFolderAsync(unitOfWork, localizationService, UserId,
+                    DeleteScope.Chapters, chapters.Select(c => c.Id).ToList(), ct) is { } moveError)
+            {
+                return BadRequest(moveError);
             }
 
             if (!await unitOfWork.CommitAsync(ct)) return Ok(false);
