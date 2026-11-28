@@ -72,6 +72,13 @@ public sealed record SeriesDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCove
     public bool NameLocked { get; set; }
     /// <inheritdoc cref="API.Entities.Series.WordCount"/>
     public long WordCount { get; set; }
+    /// <summary>
+    /// How many books the series holds: its non-special chapters (one per volume for books, one per issue for
+    /// comics), or its specials when it has nothing else (a lone unnumbered book is stored as a special).
+    /// The count badge on every series card, so a series reads the same number wherever it is shown.
+    /// </summary>
+    /// <remarks>Calculated at API-time</remarks>
+    public int BookCount { get; set; }
 
     /// <inheritdoc cref="API.Entities.Series.LibraryId"/>
     public int LibraryId { get; set; }
