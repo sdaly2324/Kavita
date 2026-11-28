@@ -124,23 +124,24 @@ export class SideNavComponent {
     takeUntilDestroyed(this.destroyRef),
   );
 
-  collapseSideNavOnMobileNav$ = this.router.events.pipe(
+  // Close the side nav after any navigation while it covers the page, so the new page can be seen - e.g. a search
+  // result picked from the header. A tap on a side nav item closes it itself (SideNavItemComponent), which also
+  // covers tapping the page you are already on, where no navigation happens.
+  collapseSideNavOnOverlayNav$ = this.router.events.pipe(
     filter(event => event instanceof NavigationEnd),
+    filter(() => this.breakpointService.isSideNavOverlay() && !this.navService.sideNavCollapsedSignal()),
     takeUntilDestroyed(this.destroyRef),
-    map(evt => evt as NavigationEnd),
-    filter(() => this.breakpointService.isMobile() && this.navService.sideNavCollapsedSignal()),
-    filter(collapsed => !collapsed)
   );
 
 
   constructor() {
-    // Ensure that on mobile, we are collapsed by default
-    if (this.breakpointService.isMobile()) {
+    // Start collapsed wherever the open side nav would cover the page
+    if (this.breakpointService.isSideNavOverlay()) {
       this.navService.collapseSideNav(true);
     }
 
-    this.collapseSideNavOnMobileNav$.subscribe(() => {
-      this.navService.collapseSideNav(false);
+    this.collapseSideNavOnOverlayNav$.subscribe(() => {
+      this.navService.collapseSideNav(true);
     });
 
     this.keyBindService.registerListener(
