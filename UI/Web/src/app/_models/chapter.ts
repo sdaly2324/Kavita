@@ -47,6 +47,14 @@ export interface Chapter extends IHasCast, IHasReadingTime, IHasCover, IHasProgr
   volumeTitle?: string;
   webLinks: string;
   isbn: string;
+  /**
+   * How many separately published books this one file holds (read from the file); 0 when it is not an omnibus.
+   */
+  omnibusCount: number;
+  /**
+   * The titles of the books an omnibus holds, separated by "; ". Empty when it is not an omnibus.
+   */
+  omnibusContents: string;
   lastReadingProgress: string;
   sortOrder: number;
 

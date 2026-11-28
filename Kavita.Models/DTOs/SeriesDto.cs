@@ -79,6 +79,12 @@ public sealed record SeriesDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCove
     /// </summary>
     /// <remarks>Calculated at API-time</remarks>
     public int BookCount { get; set; }
+    /// <summary>
+    /// How many books the series' one file holds when the whole series is a single omnibus (e.g. The Sword of
+    /// Shannara Trilogy = 3); 0 otherwise. The red badge on the series card.
+    /// </summary>
+    /// <remarks>Calculated at API-time</remarks>
+    public int OmnibusCount { get; set; }
 
     /// <inheritdoc cref="API.Entities.Series.LibraryId"/>
     public int LibraryId { get; set; }

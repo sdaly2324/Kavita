@@ -131,6 +131,10 @@ public class Chapter : IEntityDate, IHasReadTimeEstimate, IHasKPlusMetadata, IHa
     /// </summary>
     public string WebLinks { get; set; } = string.Empty;
     public string ISBN { get; set; } = string.Empty;
+    /// <inheritdoc cref="Kavita.Models.Metadata.ComicInfo.OmnibusCount"/>
+    public int OmnibusCount { get; set; }
+    /// <inheritdoc cref="Kavita.Models.Metadata.ComicInfo.OmnibusContents"/>
+    public string OmnibusContents { get; set; } = string.Empty;
 
     /// <summary>
     /// Tracks which metadata has been set by K+
