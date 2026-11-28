@@ -97,6 +97,7 @@ public static class ApplicationServiceExtensions
 
         services.AddScoped<IFileSystem, FileSystem>();
         services.AddScoped<IDirectoryService, DirectoryService>();
+        services.AddScoped<IDeletedFilesService, DeletedFilesService>();
         services.AddScoped<IEventHub, EventHub>();
         services.AddScoped<IPresenceTracker, PresenceTracker>();
 
