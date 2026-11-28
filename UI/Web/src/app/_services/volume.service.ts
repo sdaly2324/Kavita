@@ -17,12 +17,15 @@ export class VolumeService {
     return this.httpClient.get<Volume>(this.baseUrl + 'volume?volumeId=' + volumeId);
   }
 
-  deleteVolume(volumeId: number) {
-    return this.httpClient.delete<boolean>(this.baseUrl + 'volume?volumeId=' + volumeId);
+  /**
+   * @param moveFiles also move the volume's files into the server's deleted folder
+   */
+  deleteVolume(volumeId: number, moveFiles = false) {
+    return this.httpClient.delete<boolean>(this.baseUrl + `volume?volumeId=${volumeId}&moveFiles=${moveFiles}`);
   }
 
-  deleteMultipleVolumes(volumeIds: number[]) {
-    return this.httpClient.post<boolean>(this.baseUrl + "volume/multiple", volumeIds)
+  deleteMultipleVolumes(volumeIds: number[], moveFiles = false) {
+    return this.httpClient.post<boolean>(this.baseUrl + `volume/multiple?moveFiles=${moveFiles}`, volumeIds)
   }
 
   updateVolume(volume: UpdateVolumeRequest) {
