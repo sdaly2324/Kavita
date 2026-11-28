@@ -674,8 +674,9 @@ public partial class BookService(
             Day = day,
             Year = year,
             Title = epubBook?.Title ?? string.Empty,
+            // The file's own spelling: lowercasing showed "fantasy" next to a comic's "Fiction"
             Genre = string.Join(",",
-                epubBook?.Schema.Package.Metadata.Subjects.Select(s => s.Subject.ToLower().Trim()) ?? []),
+                epubBook?.Schema.Package.Metadata.Subjects.Select(s => s.Subject.Trim()) ?? []),
             LanguageISO = ValidateLanguage(epubBook?.Schema.Package.Metadata.Languages
                 .Select(l => l.Language)
                 .FirstOrDefault())
