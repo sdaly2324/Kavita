@@ -69,12 +69,13 @@ export class ActivityUpNextComponent {
     if (scans.length === 0) return [];
 
     if (total < WaitingGroupAt) {
-      return scans.map((scan, index) => ({
+      return scans.map(scan => ({
         kind: 'scan',
         id: `scan:${scan.jobId}`,
         runAtUtc: scan.runAtUtc,
         title: this.scanTitle(scan),
-        queued: index > 0,
+        // Every waiting scan is parked behind another; its run time is a placeholder the running scan's end replaces
+        queued: true,
       }));
     }
 

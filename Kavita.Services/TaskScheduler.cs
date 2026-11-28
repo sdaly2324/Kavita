@@ -584,7 +584,8 @@ public class TaskScheduler : ITaskScheduler
     }
 
     /// <summary>
-    /// Attempts to call ScanLibraries on ScannerService, but if another scan task is in progress, will reschedule the invocation for 3 hours in future.
+    /// Attempts to call ScanLibraries on ScannerService. If another scan is in progress, queues the request behind it:
+    /// it is parked for later and the end of the running scan pulls it forward, see <see cref="RetimeDelayedScans"/>.
     /// </summary>
     /// <param name="force"></param>
     public async Task EnqueueScanLibraries(bool force = false)
@@ -611,7 +612,7 @@ public class TaskScheduler : ITaskScheduler
             delayedJobId = ScanJobQueue.Schedule(() => EnqueueScanLibraries(force), runAt);
         }
 
-        _logger.LogInformation("A Scan is already running, rescheduling ScanLibraries in 3 hours as job {JobId}", delayedJobId);
+        _logger.LogInformation("A Scan is already running, queued ScanLibraries behind it as job {JobId}", delayedJobId);
         // Send InfoEvent to UI as this is invoked my API
         await _eventHub.SendMessageAsync(MessageFactory.Info, MessageFactory.ScanLibrariesDelayedEvent(runAt.UtcDateTime));
     }
@@ -644,7 +645,7 @@ public class TaskScheduler : ITaskScheduler
         }
 
         var library = await _unitOfWork.LibraryRepository.GetLibraryForIdAsync(libraryId);
-        _logger.LogInformation("A Scan is already running, rescheduling ScanLibrary for library {LibraryId} in 3 hours as job {JobId}",
+        _logger.LogInformation("A Scan is already running, queued ScanLibrary for library {LibraryId} behind it as job {JobId}",
             libraryId, delayedJobId);
         await _eventHub.SendMessageAsync(MessageFactory.Info,
             MessageFactory.ScanLibraryDelayedEvent(libraryId, library!.Name, runAt.UtcDateTime));
@@ -721,7 +722,7 @@ public class TaskScheduler : ITaskScheduler
             delayedJobId = ScanJobQueue.Schedule(() => EnqueueScanSeries(libraryId, seriesId, forceUpdate), runAt);
         }
 
-        _logger.LogInformation("A Scan is already running, rescheduling ScanSeries for series {SeriesId} ({SeriesName}) in 3 hours as job {JobId}",
+        _logger.LogInformation("A Scan is already running, queued ScanSeries for series {SeriesId} ({SeriesName}) behind it as job {JobId}",
             seriesId, series.Name, delayedJobId);
         await _eventHub.SendMessageAsync(MessageFactory.Info,
             MessageFactory.ScanSeriesDelayedEvent(libraryId, seriesId, series.Name, runAt.UtcDateTime));
@@ -739,8 +740,8 @@ public class TaskScheduler : ITaskScheduler
     {
         // A busy scanner retimes the parked requests itself when the scan ends
         if (!waiting.IsRequest || waiting.State != ScanJobState.Scheduled || jobs.IsScannerBusy()) return false;
-        // Due within the retime window anyway, moving it gains nothing
-        if (waiting.RunAtUtc <= DateTime.UtcNow + DelayedScanRetime.NextScanDelay) return false;
+        // About to run anyway, moving it gains nothing
+        if (waiting.RunAtUtc <= DateTime.UtcNow + DelayedScanRetime.ImminentScanWindow) return false;
 
         ScanJobQueue.Reschedule(waiting.JobId, DateTime.UtcNow);
         _logger.LogInformation("A matching scan request was parked as job {JobId} until {RunAtUtc} while the scanner is idle. Running it now",
@@ -755,7 +756,7 @@ public class TaskScheduler : ITaskScheduler
         {
             var jobs = ScanJobQueue.Read().Jobs;
             // The scan still running will retime again when it ends
-            if (jobs.IsScannerBusy() || jobs.HasScanDueBefore(DateTime.UtcNow + DelayedScanRetime.NextScanDelay))
+            if (jobs.IsScannerBusy() || jobs.HasScanDueBefore(DateTime.UtcNow + DelayedScanRetime.ImminentScanWindow))
             {
                 _logger.LogDebug("A scan is running or about to, not retiming delayed scans yet");
                 return;

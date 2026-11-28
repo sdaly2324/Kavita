@@ -12,7 +12,7 @@
     @for (item of visibleItems(); track item.id) {
       <div class="item d-flex gap-3">
         <div class="time flex-shrink-0">
-          @if ((item.kind === 'scan' || item.kind === 'folders') && item.queued) {
+          @if (((item.kind === 'scan' || item.kind === 'folders') && item.queued) || item.kind === 'waiting') {
             {{t('scan-queued-label')}}
           } @else if (item.kind === 'task' && item.frequency === 'weekly') {
             {{item.runAtUtc | utcToLocalTime : 'weekdayTime'}}
