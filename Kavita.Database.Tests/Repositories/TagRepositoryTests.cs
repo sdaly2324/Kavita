@@ -10,6 +10,7 @@ using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.Metadata;
 using Kavita.Models.Entities.User;
 using Kavita.Services.Builders;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -238,6 +239,46 @@ public class TagRepositoryTests(ITestOutputHelper outputHelper): AbstractDbTest(
         Assert.Equal(1, GetTagDto(restrictedAgeAccessTags, tags.Lib1SeriesTag).SeriesCount);
         Assert.Equal(2, GetTagDto(restrictedAgeAccessTags, tags.Lib1ChaptersTag).ChapterCount);
     }
+
+    #region RespellAsync
+
+    private async Task<(Kavita.API.Database.IUnitOfWork, DataContext)> DatabaseWithTags(params string[] titles)
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        context.Tag.AddRange(titles.Select(t => new TagBuilder(t).Build()));
+        await context.SaveChangesAsync();
+        return (unitOfWork, context);
+    }
+
+    private static async Task<List<string>> StoredTitles(Kavita.API.Database.IUnitOfWork unitOfWork, DataContext context)
+    {
+        await unitOfWork.CommitAsync();
+        return await context.Tag.AsNoTracking().OrderBy(t => t.NormalizedTitle).Select(t => t.Title).ToListAsync();
+    }
+
+    [Fact]
+    public async Task Respell_GivesATagTheSpellingTheFilesUseNow()
+    {
+        var (unitOfWork, context) = await DatabaseWithTags("space opera", "Humor");
+
+        var respelled = await unitOfWork.TagRepository.RespellAsync(["Space Opera", "Humor"]);
+
+        Assert.Equal(1, respelled);
+        Assert.Equal(["Humor", "Space Opera"], await StoredTitles(unitOfWork, context));
+    }
+
+    [Fact]
+    public async Task Respell_KeepsTheStoredTagSpellingWhileAFileStillUsesIt()
+    {
+        var (unitOfWork, context) = await DatabaseWithTags("space opera");
+
+        var respelled = await unitOfWork.TagRepository.RespellAsync(["Space Opera", "space opera"]);
+
+        Assert.Equal(0, respelled);
+        Assert.Equal(["space opera"], await StoredTitles(unitOfWork, context));
+    }
+
+    #endregion
 
     private class TestTagSet
     {

@@ -9,6 +9,7 @@ using Kavita.Models.Entities;
 using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.User;
 using Kavita.Services.Builders;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -241,6 +242,71 @@ public class GenreRepositoryTests(ITestOutputHelper outputHelper): AbstractDbTes
         Assert.Equal(3, GetGenreDto(restrictedAgeAccessGenres, genres.SharedSeriesChaptersGenre).ChapterCount);
         Assert.Equal(3, GetGenreDto(restrictedAgeAccessGenres, genres.Lib1ChaptersGenre).ChapterCount);
     }
+
+    #region RespellAsync
+
+    private async Task<(Kavita.API.Database.IUnitOfWork, DataContext)> DatabaseWithGenres(params string[] titles)
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        context.Genre.AddRange(titles.Select(t => new GenreBuilder(t).Build()));
+        await context.SaveChangesAsync();
+        return (unitOfWork, context);
+    }
+
+    private static async Task<List<string>> StoredTitles(Kavita.API.Database.IUnitOfWork unitOfWork, DataContext context)
+    {
+        await unitOfWork.CommitAsync();
+        return await context.Genre.AsNoTracking().OrderBy(g => g.NormalizedTitle).Select(g => g.Title).ToListAsync();
+    }
+
+    [Fact]
+    public async Task Respell_GivesAGenreTheSpellingTheFilesUseNow()
+    {
+        var (unitOfWork, context) = await DatabaseWithGenres("fantasy", "epic fantasy");
+
+        var respelled = await unitOfWork.GenreRepository.RespellAsync(["Fantasy", "Epic Fantasy", "Fiction"]);
+
+        Assert.Equal(2, respelled);
+        Assert.Equal(["Epic Fantasy", "Fantasy"], await StoredTitles(unitOfWork, context));
+    }
+
+    /// <summary>
+    /// Files that disagree must not flip the spelling back and forth on every scan
+    /// </summary>
+    [Fact]
+    public async Task Respell_KeepsTheStoredSpellingWhileAFileStillUsesIt()
+    {
+        var (unitOfWork, context) = await DatabaseWithGenres("fantasy");
+
+        var respelled = await unitOfWork.GenreRepository.RespellAsync(["Fantasy", "fantasy"]);
+
+        Assert.Equal(0, respelled);
+        Assert.Equal(["fantasy"], await StoredTitles(unitOfWork, context));
+    }
+
+    [Fact]
+    public async Task Respell_LeavesGenresTheFilesDoNotMention()
+    {
+        var (unitOfWork, context) = await DatabaseWithGenres("humor");
+
+        var respelled = await unitOfWork.GenreRepository.RespellAsync(["Fantasy"]);
+
+        Assert.Equal(0, respelled);
+        Assert.Equal(["humor"], await StoredTitles(unitOfWork, context));
+    }
+
+    [Fact]
+    public async Task Respell_CreatesNothingForANewName()
+    {
+        var (unitOfWork, context) = await DatabaseWithGenres();
+
+        var respelled = await unitOfWork.GenreRepository.RespellAsync(["Brand New Genre"]);
+
+        Assert.Equal(0, respelled);
+        Assert.Empty(await StoredTitles(unitOfWork, context));
+    }
+
+    #endregion
 
     private class TestGenreSet
     {

@@ -80,6 +80,26 @@ public class TagRepository(DataContext context, IMapper mapper) : ITagRepository
         return missingTags.Select(normalizedName => normalizedToOriginalMap[normalizedName]).ToList();
     }
 
+    public async Task<int> RespellAsync(ICollection<string> tags, CancellationToken ct = default)
+    {
+        var spellings = tags.Select(t => t.Trim()).Where(t => t.Length > 0)
+            .GroupBy(t => t.ToNormalized())
+            .ToDictionary(group => group.Key, group => group.Distinct().ToList());
+        var normalizedNames = spellings.Keys.ToList();
+
+        var respelled = 0;
+        foreach (var tag in await context.Tag.Where(t => normalizedNames.Contains(t.NormalizedTitle)).ToListAsync(ct))
+        {
+            var fileSpellings = spellings[tag.NormalizedTitle];
+            if (fileSpellings.Contains(tag.Title)) continue;
+
+            tag.Title = fileSpellings[0];
+            respelled++;
+        }
+
+        return respelled;
+    }
+
     public async Task<PagedList<BrowseTagDto>> GetBrowseableTag(int userId, UserParams userParams,
         CancellationToken ct = default)
     {
