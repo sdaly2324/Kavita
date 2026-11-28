@@ -5,6 +5,8 @@
 :host {
   --source-badge-bg-color: var(--primary-color);
   --source-badge-text-color: var(--btn-primary-text-color);
+  --omnibus-badge-bg-color: #5e35b1;
+  --omnibus-badge-text-color: #fff;
 }
 
 .source-badge {
@@ -193,6 +195,11 @@
     position: absolute;
     top: 0.3125rem;
     left: 0.625rem;
+
+    .badge {
+      background-color: var(--omnibus-badge-bg-color);
+      color: var(--omnibus-badge-text-color);
+    }
   }
 
   &:hover {
