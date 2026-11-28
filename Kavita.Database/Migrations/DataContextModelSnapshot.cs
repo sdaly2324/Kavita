@@ -223,6 +223,9 @@ namespace Kavita.Database.Migrations
                     b.Property<bool>("ISBNLocked")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Identifiers")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("ImprintLocked")
                         .HasColumnType("INTEGER");
 
@@ -278,6 +281,12 @@ namespace Kavita.Database.Migrations
 
                     b.Property<string>("Number")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("OmnibusContents")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("OmnibusCount")
+                        .HasColumnType("INTEGER");
 
                     b.Property<int>("Pages")
                         .HasColumnType("INTEGER");
