@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Kavita.API.Repositories;
+using Kavita.Models.DTOs.Deletion;
 using Kavita.Models.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -48,5 +49,30 @@ public class MangaFileRepository(DataContext context) : IMangaFileRepository
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.FileLastWriteTimeUtc, writeTime), ct);
         }
         await tx.CommitAsync(ct);
+    }
+
+    public async Task<IList<FileToDelete>> GetFilesToDeleteAsync(DeleteScope scope, IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        var files = context.MangaFile.AsNoTracking();
+        files = scope switch
+        {
+            DeleteScope.Chapters => files.Where(f => ids.Contains(f.ChapterId)),
+            DeleteScope.Volumes => files.Where(f => ids.Contains(f.Chapter.VolumeId)),
+            DeleteScope.Series => files.Where(f => ids.Contains(f.Chapter.Volume.SeriesId)),
+            _ => throw new ArgumentOutOfRangeException(nameof(scope), scope, null),
+        };
+
+        var rows = await files
+            .Select(f => new
+            {
+                f.FilePath,
+                Roots = f.Chapter.Volume.Series.Library.Folders.Select(folder => folder.Path).ToList(),
+            })
+            .ToListAsync(ct);
+
+        return rows
+            .DistinctBy(r => r.FilePath)
+            .Select(r => new FileToDelete(r.FilePath, r.Roots))
+            .ToList();
     }
 }
