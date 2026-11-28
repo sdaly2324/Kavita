@@ -188,6 +188,13 @@
     right: 0.625rem;
   }
 
+  // Mirrors .count on the other side: how many books an omnibus holds
+  .omnibus-count {
+    position: absolute;
+    top: 0.3125rem;
+    left: 0.625rem;
+  }
+
   &:hover {
     .bulk-mode {
       visibility: visible;

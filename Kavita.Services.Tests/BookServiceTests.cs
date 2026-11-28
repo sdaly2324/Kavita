@@ -1,4 +1,6 @@
 ﻿using System.IO.Abstractions;
+using System.IO.Compression;
+using System.Text;
 using Kavita.API.Database;
 using Kavita.API.Services;
 using Kavita.Common;
@@ -278,6 +280,146 @@ public class BookServiceTests
         Assert.Equal("Null Value Title", comicInfo.Title);
         Assert.Equal("Null Value Author", comicInfo.Writer);
     }
+
+    #region Omnibus fields
+
+    private const string SwordContents = "The Sword of Shannara; The Elfstones of Shannara; The Wishsong of Shannara";
+
+    /// <summary>
+    /// A temp copy of Role Refinement.epub with <paramref name="extraMeta"/> added to its OPF metadata.
+    /// </summary>
+    private static string EpubWithMeta(string extraMeta)
+    {
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+        var copy = Path.Join(Path.GetTempPath(), $"Omnibus_{Guid.NewGuid():N}.epub");
+        File.Copy(Path.Join(testDirectory, "Role Refinement.epub"), copy);
+
+        using var zip = ZipFile.Open(copy, ZipArchiveMode.Update);
+        var opf = zip.Entries.First(e => e.FullName.EndsWith(".opf", StringComparison.OrdinalIgnoreCase));
+        string xml;
+        using (var reader = new StreamReader(opf.Open())) xml = reader.ReadToEnd();
+        var name = opf.FullName;
+        opf.Delete();
+        using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+        writer.Write(xml.Replace("</metadata>", extraMeta + "</metadata>"));
+        return copy;
+    }
+
+    /// <summary>
+    /// A one-page PDF whose Info dictionary holds exactly <paramref name="infoEntries"/>, with a correct xref table.
+    /// </summary>
+    private static string PdfWithInfo(string infoEntries)
+    {
+        string[] objects =
+        [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+            "<</Type/Page/MediaBox[0 0 200 200]/Parent 2 0 R>>",
+            $"<<{infoEntries}>>",
+        ];
+        var pdf = new StringBuilder("%PDF-1.7\n");
+        var offsets = new List<int>();
+        for (var i = 0; i < objects.Length; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+        var xref = pdf.Length;
+        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        foreach (var offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
+        pdf.Append($"trailer\n<</Size {objects.Length + 1}/Root 1 0 R/Info 4 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+
+        var path = Path.Join(Path.GetTempPath(), $"Omnibus_{Guid.NewGuid():N}.pdf");
+        File.WriteAllText(path, pdf.ToString(), Encoding.Latin1);
+        return path;
+    }
+
+    [Fact]
+    public void Epub_OmnibusMeta_FillsTheOmnibusCountAndContents()
+    {
+        var epub = EpubWithMeta($"<meta name=\"kavita:omnibus-count\" content=\"3\"/><meta name=\"kavita:omnibus-contents\" content=\"{SwordContents}\"/>");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal(3, comicInfo.OmnibusCount);
+            Assert.Equal(SwordContents, comicInfo.OmnibusContents);
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
+    }
+
+    [Fact]
+    public void Epub_OmnibusCountThatIsNotANumber_IsZero()
+    {
+        var epub = EpubWithMeta("<meta name=\"kavita:omnibus-count\" content=\"three\"/>");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal(0, comicInfo.OmnibusCount);
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
+    }
+
+    [Fact]
+    public void Epub_WithoutOmnibusMeta_IsNotAnOmnibus()
+    {
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+
+        var comicInfo = _bookService.GetComicInfo(Path.Join(testDirectory, "Role Refinement.epub"), out _);
+
+        Assert.NotNull(comicInfo);
+        Assert.Equal(0, comicInfo.OmnibusCount);
+        Assert.Equal(string.Empty, comicInfo.OmnibusContents);
+    }
+
+    [Fact]
+    public void Pdf_OmnibusInfoKeys_FillTheOmnibusCountAndContents()
+    {
+        var pdf = PdfWithInfo($"/Title(The Sword of Shannara Trilogy)/OmnibusCount(3)/OmnibusContents({SwordContents})");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(pdf, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal("The Sword of Shannara Trilogy", comicInfo.Title);
+            Assert.Equal(3, comicInfo.OmnibusCount);
+            Assert.Equal(SwordContents, comicInfo.OmnibusContents);
+        }
+        finally
+        {
+            File.Delete(pdf);
+        }
+    }
+
+    [Fact]
+    public void Pdf_WithoutOmnibusInfoKeys_IsNotAnOmnibus()
+    {
+        var pdf = PdfWithInfo("/Title(Akhenaten)");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(pdf, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal("Akhenaten", comicInfo.Title);
+            Assert.Equal(0, comicInfo.OmnibusCount);
+            Assert.Equal(string.Empty, comicInfo.OmnibusContents);
+        }
+        finally
+        {
+            File.Delete(pdf);
+        }
+    }
+
+    #endregion
 
     [Fact]
     public void SeriesFallBackToMetadataTitle()

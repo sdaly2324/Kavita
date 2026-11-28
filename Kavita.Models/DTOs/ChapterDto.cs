@@ -94,6 +94,10 @@ public class ChapterDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCoverImageD
     public string WebLinks { get; set; }
     /// <inheritdoc cref="Chapter.ISBN"/>
     public string ISBN { get; set; }
+    /// <inheritdoc cref="Chapter.OmnibusCount"/>
+    public int OmnibusCount { get; set; }
+    /// <inheritdoc cref="Chapter.OmnibusContents"/>
+    public string OmnibusContents { get; set; } = string.Empty;
 
     #region Metadata
 

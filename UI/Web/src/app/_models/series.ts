@@ -67,6 +67,11 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
    * How many books the series holds (see SeriesDto.BookCount on the server). The count badge on every series card.
    */
   bookCount: number;
+  /**
+   * How many books the series' one file holds when the whole series is a single omnibus; 0 otherwise
+   * (see SeriesDto.OmnibusCount on the server). The red badge on the series card.
+   */
+  omnibusCount: number;
   minHoursToRead: number;
   maxHoursToRead: number;
   avgHoursToRead: number;

@@ -36,4 +36,6 @@ public sealed record GroupedSeriesDto
     /// <inheritdoc cref="SeriesDto.BookCount"/>
     /// <remarks>The whole series, not just the recently added books that <see cref="Count"/> counts.</remarks>
     public int BookCount { get; set; }
+    /// <inheritdoc cref="SeriesDto.OmnibusCount"/>
+    public int OmnibusCount { get; set; }
 }

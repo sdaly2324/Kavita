@@ -693,6 +693,12 @@ public partial class BookService(
             case "calibre:series_index":
                 info.Volume = item.Content;
                 break;
+            case "kavita:omnibus-count":
+                info.OmnibusCount = ComicInfo.ParseOmnibusCount(item.Content);
+                break;
+            case "kavita:omnibus-contents":
+                info.OmnibusContents = item.Content;
+                break;
         }
     }
 

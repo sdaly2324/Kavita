@@ -2183,7 +2183,8 @@
     "card-item": {
         "cannot-read": "Cannot Read",
         "select": "Select",
-        "read": "read"
+        "read": "read",
+        "omnibus-count": "Omnibus of {{count}} books"
     },
 
     "details-tab": {

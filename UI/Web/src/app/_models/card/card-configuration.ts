@@ -55,6 +55,9 @@ export interface BaseCardConfiguration<T> {
   /** Returns count for the badge (e.g., volume count, file count). 0 or 1 hides the badge. */
   countFunc?: (entity: T) => number;
 
+  /** Returns how many books an omnibus holds, for the red badge in the top-left of the cover. 0 hides it. */
+  omnibusCountFunc?: (entity: T) => number;
+
   /** Returns true to show the error banner ("cannot read"). Default: pages === 0 */
   showErrorFunc?: (entity: T) => boolean;
 

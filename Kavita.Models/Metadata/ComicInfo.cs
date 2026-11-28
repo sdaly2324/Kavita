@@ -50,6 +50,26 @@ public class ComicInfo
     /// </summary>
     public string GTIN { get; set; } = string.Empty;
     /// <summary>
+    /// How many separately published books this one file holds; 0 when it is not an omnibus.
+    /// </summary>
+    /// <remarks>Not part of the ComicInfo spec. Read from ComicInfo.xml <c>OmnibusCount</c>, EPUB
+    /// <c>&lt;meta name="kavita:omnibus-count"/&gt;</c> and the PDF Info key <c>/OmnibusCount</c>.</remarks>
+    public int OmnibusCount { get; set; }
+    /// <summary>
+    /// The titles of the books an omnibus holds, separated by "; ". Empty when it is not an omnibus.
+    /// </summary>
+    /// <remarks>Same sources as <see cref="OmnibusCount"/>: <c>OmnibusContents</c>, <c>kavita:omnibus-contents</c>,
+    /// <c>/OmnibusContents</c>.</remarks>
+    public string OmnibusContents { get; set; } = string.Empty;
+
+    /// <summary>
+    /// <see cref="OmnibusCount"/> from the text a book file stores it as; anything but a positive whole number is 0.
+    /// </summary>
+    public static int ParseOmnibusCount(string? text) =>
+        int.TryParse(text?.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+            ? count
+            : 0;
+    /// <summary>
     /// This is the link to where the data was scraped from
     /// </summary>
     /// <remarks>This can be comma-separated</remarks>

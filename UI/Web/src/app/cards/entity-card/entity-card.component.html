@@ -51,6 +51,12 @@
         </div>
       }
 
+      @if (omnibusCount() > 0) {
+        <div class="omnibus-count" [attr.aria-label]="t('omnibus-count', {count: omnibusCount()})">
+          <span class="badge bg-danger">{{ omnibusCount() }}</span>
+        </div>
+      }
+
       @if (count() > 1) {
         <div class="count">
           <span class="badge bg-primary">{{ count() }}</span>

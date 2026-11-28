@@ -103,6 +103,7 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
+      omnibusCountFunc: (s) => s.omnibusCount,
       showErrorFunc: (s) => s.pages === 0,
       ariaLabelFunc: (s) => s.name,
 
@@ -223,6 +224,7 @@ export class CardConfigFactory {
 
       formatBadgeFunc: () => null,
       countFunc: (c) => c.files?.length > 1 && c.files[0].format !== MangaFormat.IMAGE ? c.files.length : 0,
+      omnibusCountFunc: (c) => c.omnibusCount,
       showErrorFunc: (c) => {
         const wrapper = params?.overrides as unknown as ChapterCardEntity;
         return c.pages === 0 && !wrapper?.suppressArchiveWarning;
@@ -284,6 +286,8 @@ export class CardConfigFactory {
         .filter(c => c.minNumber === LooseLeafOrDefaultNumber)
         .flatMap(c => c.files)
         .length,
+      // A volume that is one book (most EPUB/PDF series) shows that book's omnibus badge
+      omnibusCountFunc: (v) => v.chapters?.length === 1 ? v.chapters[0].omnibusCount : 0,
       showErrorFunc: (v) => v.pages === 0,
       ariaLabelFunc: (v) => v.name,
 
@@ -418,6 +422,7 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
+      omnibusCountFunc: (s) => s.omnibusCount,
       showErrorFunc: (s) => false,
       ariaLabelFunc: (s) => s.seriesName,
 

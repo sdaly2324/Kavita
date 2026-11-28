@@ -51,6 +51,13 @@ public class AutoMapperSeriesProfile : Profile
                 opt => opt.MapFrom(src =>
                     src.Volumes.SelectMany(v => v.Chapters).Any(c => !c.IsSpecial)
                         ? src.Volumes.SelectMany(v => v.Chapters).Count(c => !c.IsSpecial)
-                        : src.Volumes.SelectMany(v => v.Chapters).Count()));
+                        : src.Volumes.SelectMany(v => v.Chapters).Count()))
+            // A series that is one omnibus file shows how many books it holds; a series of several books shows
+            // BookCount instead and leaves the omnibus badge to the book's own card.
+            .ForMember(dest => dest.OmnibusCount,
+                opt => opt.MapFrom(src =>
+                    src.Volumes.SelectMany(v => v.Chapters).Count() == 1
+                        ? src.Volumes.SelectMany(v => v.Chapters).Sum(c => c.OmnibusCount)
+                        : 0));
     }
 }

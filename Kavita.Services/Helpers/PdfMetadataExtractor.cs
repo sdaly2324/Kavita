@@ -1349,6 +1349,9 @@ internal class PdfMetadataExtractor : IPdfMetadataExtractor
                 case "Producer":
                 case "CreationDate":
                 case "ModDate":
+                // Our own keys for an omnibus (see ComicInfo.OmnibusCount); not part of the PDF spec
+                case "OmnibusCount":
+                case "OmnibusContents":
                     if (value.Type == PdfLexer.TokenType.ObjectRef) {
                         indirectObjects[key] = (long)value.Value;
                     }

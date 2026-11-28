@@ -332,6 +332,29 @@ public class ScannerServiceTests: AbstractDbTest
     }
 
     [Fact]
+    public async Task ScanLibrary_ComicInfoOmnibusFields_ReachTheChapter()
+    {
+        var (unitOfWork, _, _) = await CreateDatabase();
+        var scannerHelper = new ScannerHelper(unitOfWork, _testOutputHelper);
+        var infos = new Dictionary<string, ComicInfo>
+        {
+            ["KOTOR Omnibus v01.cbz"] = new() { Series = "KOTOR Omnibus", OmnibusCount = 2, OmnibusContents = "Commencement; Flashpoint" },
+            ["KOTOR Omnibus v02.cbz"] = new() { Series = "KOTOR Omnibus" },
+        };
+        var library = await scannerHelper.GenerateScannerData(nameof(ScanLibrary_ComicInfoOmnibusFields_ReachTheChapter) + " - Manga",
+            ["KOTOR Omnibus/KOTOR Omnibus v01.cbz", "KOTOR Omnibus/KOTOR Omnibus v02.cbz"], infos);
+
+        await scannerHelper.CreateServices().ScanLibrary(library.Id);
+
+        var series = Assert.Single((await unitOfWork.LibraryRepository.GetLibraryForIdAsync(library.Id, LibraryIncludes.Series))!.Series);
+        var chapters = series.Volumes.OrderBy(v => v.MinNumber).Select(v => Assert.Single(v.Chapters)).ToList();
+        Assert.Equal(2, chapters[0].OmnibusCount);
+        Assert.Equal("Commencement; Flashpoint", chapters[0].OmnibusContents);
+        Assert.Equal(0, chapters[1].OmnibusCount);
+        Assert.Equal(string.Empty, chapters[1].OmnibusContents);
+    }
+
+    [Fact]
     public async Task ScanLibrary_LocalizedSeries2()
     {
         var (unitOfWork, _, _) = await CreateDatabase();
