@@ -108,7 +108,30 @@ public class BookServiceTests
         var comicInfo = _bookService.GetComicInfo(archive, out _);
         Assert.NotNull(comicInfo);
         Assert.Equal(summaryInfo, comicInfo.Summary);
-        Assert.Equal("genre1, genre2", comicInfo.Genre);
+        Assert.Equal("Genre1, Genre2", comicInfo.Genre);
+    }
+
+    /// <summary>
+    /// Subjects keep the file's spelling: lowercasing them showed "fantasy" next to a comic's "Fiction", and made
+    /// genre spellings flip between EPUB and comic libraries on every scan.
+    /// </summary>
+    [Fact]
+    public void Epub_Subjects_KeepTheFilesCapitalization()
+    {
+        var epub = EpubWithMeta("<dc:subject> Epic Fantasy </dc:subject><dc:subject>Science Fiction</dc:subject>");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            var genres = comicInfo.Genre.Split(',', StringSplitOptions.TrimEntries);
+            Assert.Contains("Epic Fantasy", genres);
+            Assert.Contains("Science Fiction", genres);
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
     }
 
     /// <summary>
