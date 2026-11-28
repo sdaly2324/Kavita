@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Kavita.API.Database;
 using Kavita.API.Services;
@@ -5,6 +8,7 @@ using Kavita.API.Services.SignalR;
 using Kavita.Database;
 using Kavita.Database.Tests;
 using Kavita.Models.Builders;
+using Kavita.Models.DTOs;
 using Kavita.Models.Entities;
 using Kavita.Server.Controllers;
 using Kavita.Services.Builders;
@@ -82,15 +86,54 @@ public class ChapterControllerTests(ITestOutputHelper outputHelper) : AbstractDb
         Assert.True(await context.Series.AnyAsync(s => s.Id == series.Id));
     }
 
-    private static ChapterController CreateController(IUnitOfWork unitOfWork)
+    #endregion
+
+    #region DeleteMultipleChapters
+
+    [Fact]
+    public async Task DeleteMultipleChapters_EveryBookOfTheSeries_DeletesTheEmptiedSeries()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var book1 = new ChapterBuilder("1").Build();
+        var book2 = new ChapterBuilder("1").Build();
+        var series = await AddSeries(context,
+            new VolumeBuilder("1").WithChapter(book1).Build(), new VolumeBuilder("2").WithChapter(book2).Build());
+        var seriesService = Substitute.For<ISeriesService>();
+
+        await CreateController(unitOfWork, seriesService)
+            .DeleteMultipleChapters(series.Id, new DeleteChaptersDto { ChapterIds = [book1.Id, book2.Id] });
+
+        await seriesService.Received(1).DeleteMultipleSeries(Arg.Is<IList<int>>(ids => ids.SequenceEqual(new[] { series.Id })),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteMultipleChapters_SomeBooks_KeepsTheSeries()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var book1 = new ChapterBuilder("1").Build();
+        var book2 = new ChapterBuilder("1").Build();
+        var series = await AddSeries(context,
+            new VolumeBuilder("1").WithChapter(book1).Build(), new VolumeBuilder("2").WithChapter(book2).Build());
+        var seriesService = Substitute.For<ISeriesService>();
+
+        await CreateController(unitOfWork, seriesService)
+            .DeleteMultipleChapters(series.Id, new DeleteChaptersDto { ChapterIds = [book2.Id] });
+
+        await seriesService.DidNotReceiveWithAnyArgs().DeleteMultipleSeries(default!, default);
+        context.ChangeTracker.Clear();
+        Assert.True(await context.Chapter.AnyAsync(c => c.Id == book1.Id));
+    }
+
+    #endregion
+
+    private static ChapterController CreateController(IUnitOfWork unitOfWork, ISeriesService? seriesService = null)
     {
         return new ChapterController(unitOfWork, Substitute.For<ILocalizationService>(), Substitute.For<IEventHub>(),
             Substitute.For<IEntityNamingService>(), Substitute.For<ILogger<ChapterController>>(),
-            Substitute.For<IDeletedFilesService>())
+            Substitute.For<IDeletedFilesService>(), seriesService ?? Substitute.For<ISeriesService>())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
     }
-
-    #endregion
 }
