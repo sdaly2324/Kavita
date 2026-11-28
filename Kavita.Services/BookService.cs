@@ -586,6 +586,8 @@ public partial class BookService(
             {
                 weblinks.Add(identifier.Identifier.Replace("url:", string.Empty).Trim());
             }
+
+            ApplyExternalIdentifier(identifier, info);
         }
 
         if (weblinks.Count > 0)
@@ -609,6 +611,27 @@ public partial class BookService(
 
         return identifier.Identifier.StartsWith("ISBN:", StringComparison.InvariantCultureIgnoreCase)
             || identifier.Identifier.StartsWith("URN:ISBN:", StringComparison.InvariantCultureIgnoreCase);
+    }
+
+    /// <summary>
+    /// Adds an Amazon, Goodreads, LCCN... id to <see cref="ComicInfo.Identifiers"/>. Its scheme is <c>opf:scheme</c>
+    /// (Calibre: <c>opf:scheme="AMAZON"</c>) or, without one, the value's own prefix (<c>goodreads:123</c>,
+    /// <c>urn:oclc:123</c>). A bare value with neither (e.g. a lone number) has no scheme and is skipped.
+    /// </summary>
+    private static void ApplyExternalIdentifier(EpubMetadataIdentifier identifier, ComicInfo info)
+    {
+        var scheme = identifier.Scheme;
+        if (string.IsNullOrEmpty(scheme))
+        {
+            var value = identifier.Identifier.StartsWith("urn:", StringComparison.OrdinalIgnoreCase)
+                ? identifier.Identifier[4..]
+                : identifier.Identifier;
+            var colon = value.IndexOf(':');
+            if (colon <= 0) return;
+            scheme = value[..colon];
+        }
+
+        info.Identifiers = BookIdentifiers.Add(info.Identifiers, scheme, identifier.Identifier);
     }
 
     private static bool IsUrlScheme(EpubMetadataIdentifier identifier) =>

@@ -306,30 +306,37 @@ public class BookServiceTests
     }
 
     /// <summary>
-    /// A one-page PDF whose Info dictionary holds exactly <paramref name="infoEntries"/>, with a correct xref table.
+    /// A one-page PDF whose Info dictionary holds exactly <paramref name="infoEntries"/>, with a correct xref table,
+    /// and, when <paramref name="xmpDescription"/> is given, an XMP metadata stream with that rdf:Description inside.
     /// </summary>
-    private static string PdfWithInfo(string infoEntries)
+    private static string PdfWithInfo(string infoEntries, string? xmpDescription = null)
     {
-        string[] objects =
+        // Wrapped in the xpacket header real files carry; the reader skips up to its "?>"
+        var xmp = xmpDescription == null ? null :
+            "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" +
+            "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+            xmpDescription + "</rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+        List<string> objects =
         [
-            "<</Type/Catalog/Pages 2 0 R>>",
+            xmp == null ? "<</Type/Catalog/Pages 2 0 R>>" : "<</Type/Catalog/Pages 2 0 R/Metadata 5 0 R>>",
             "<</Type/Pages/Count 1/Kids[3 0 R]>>",
             "<</Type/Page/MediaBox[0 0 200 200]/Parent 2 0 R>>",
             $"<<{infoEntries}>>",
         ];
+        if (xmp != null) objects.Add($"<</Type/Metadata/Subtype/XML/Length {xmp.Length}>>\nstream\n{xmp}\nendstream");
         var pdf = new StringBuilder("%PDF-1.7\n");
         var offsets = new List<int>();
-        for (var i = 0; i < objects.Length; i++)
+        for (var i = 0; i < objects.Count; i++)
         {
             offsets.Add(pdf.Length);
             pdf.Append($"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
         }
         var xref = pdf.Length;
-        pdf.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        pdf.Append($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
         foreach (var offset in offsets) pdf.Append($"{offset:D10} 00000 n \n");
-        pdf.Append($"trailer\n<</Size {objects.Length + 1}/Root 1 0 R/Info 4 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        pdf.Append($"trailer\n<</Size {objects.Count + 1}/Root 1 0 R/Info 4 0 R>>\nstartxref\n{xref}\n%%EOF\n");
 
-        var path = Path.Join(Path.GetTempPath(), $"Omnibus_{Guid.NewGuid():N}.pdf");
+        var path = Path.Join(Path.GetTempPath(), $"Test_{Guid.NewGuid():N}.pdf");
         File.WriteAllText(path, pdf.ToString(), Encoding.Latin1);
         return path;
     }
@@ -412,6 +419,93 @@ public class BookServiceTests
             Assert.Equal("Akhenaten", comicInfo.Title);
             Assert.Equal(0, comicInfo.OmnibusCount);
             Assert.Equal(string.Empty, comicInfo.OmnibusContents);
+        }
+        finally
+        {
+            File.Delete(pdf);
+        }
+    }
+
+    #endregion
+
+    #region Identifiers
+
+    [Fact]
+    public void Epub_Identifiers_KeepsEveryExternalIdInFileOrder()
+    {
+        // Calibre's opf:scheme form, plus the scheme:value form some files use instead
+        var epub = EpubWithMeta(
+            "<dc:identifier opf:scheme=\"calibre\">99d54b82-e364-4b8e-baa5-1456d6734a6f</dc:identifier>" +
+            "<dc:identifier opf:scheme=\"ISBN\">9780765324252</dc:identifier>" +
+            "<dc:identifier opf:scheme=\"AMAZON\">0765324253</dc:identifier>" +
+            "<dc:identifier opf:scheme=\"GOOGLE\">oCOuuQAACAAJ</dc:identifier>" +
+            "<dc:identifier opf:scheme=\"BARNESNOBLE\">w/crackd-pot-trail-steven-erikson/1100275501</dc:identifier>" +
+            "<dc:identifier>goodreads:63039753</dc:identifier>" +
+            "<dc:identifier>urn:oclc:18250803</dc:identifier>" +
+            "<dc:identifier>urn:uuid:4399e94f-af20-4ecb-9b2b-d8fb9ff1eb8e</dc:identifier>" +
+            "<dc:identifier>9780062406781</dc:identifier>");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal("amazon:0765324253,google:oCOuuQAACAAJ,barnesnoble:w/crackd-pot-trail-steven-erikson/1100275501," +
+                         "goodreads:63039753,oclc:18250803", comicInfo.Identifiers);
+            Assert.Equal("9780765324252", comicInfo.Isbn);
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
+    }
+
+    [Fact]
+    public void Epub_WithOnlyAUrlIdentifier_HasNoIdentifiers()
+    {
+        var testDirectory = Path.Join(Directory.GetCurrentDirectory(), "../../../Test Data/BookService");
+
+        var comicInfo = _bookService.GetComicInfo(Path.Join(testDirectory, "Role Refinement.epub"), out _);
+
+        Assert.NotNull(comicInfo);
+        Assert.Equal(string.Empty, comicInfo.Identifiers);
+    }
+
+    [Fact]
+    public void Pdf_XmpIdentifiersAndIssn_FillTheIdentifiers()
+    {
+        // The shape our library's PDFs carry (xmp:Identifier bag of scheme/value pairs) plus prism:issn
+        var pdf = PdfWithInfo("/Title(American Folklore and Legends)",
+            "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" " +
+            "xmlns:xmpidq=\"http://ns.adobe.com/xmp/Identifier/qual/1.0/\" xmlns:prism=\"http://prismstandard.org/namespaces/basic/2.0/\">" +
+            "<xmp:Identifier><rdf:Bag>" +
+            "<rdf:li rdf:parseType=\"Resource\"><xmpidq:Scheme>amazon</xmpidq:Scheme><rdf:value>B005LDTPOS</rdf:value></rdf:li>" +
+            "<rdf:li rdf:parseType=\"Resource\"><xmpidq:Scheme>goodreads</xmpidq:Scheme><rdf:value>132299490</rdf:value></rdf:li>" +
+            "</rdf:Bag></xmp:Identifier>" +
+            "<prism:issn>0362-1596</prism:issn>" +
+            "</rdf:Description>");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(pdf, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal("amazon:B005LDTPOS,goodreads:132299490,issn:0362-1596", comicInfo.Identifiers);
+        }
+        finally
+        {
+            File.Delete(pdf);
+        }
+    }
+
+    [Fact]
+    public void Pdf_WithoutXmpIdentifiers_HasNoIdentifiers()
+    {
+        var pdf = PdfWithInfo("/Title(Akhenaten)");
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(pdf, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal(string.Empty, comicInfo.Identifiers);
         }
         finally
         {

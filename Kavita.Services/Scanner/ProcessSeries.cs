@@ -1243,9 +1243,11 @@ public class ProcessSeries(
             chapter.ISBN = comicInfo.Isbn;
         }
 
-        // Always the file's values: a file that stops being marked an omnibus drops its badge on the next scan
+        // Always the file's values: a file that stops being marked an omnibus drops its badge on the next scan, and
+        // an id removed from the file leaves the book
         chapter.OmnibusCount = comicInfo.OmnibusCount;
         chapter.OmnibusContents = comicInfo.OmnibusContents;
+        chapter.Identifiers = comicInfo.Identifiers;
 
         if (!chapter.ReleaseDateLocked && comicInfo.Year > 0)
         {

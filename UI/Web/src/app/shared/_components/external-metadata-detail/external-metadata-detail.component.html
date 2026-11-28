@@ -13,5 +13,10 @@
         [label]="t('isbn-label')"
         [value]="isbn() | defaultValue:t('not-set-label')" />
     </div>
+    @for(item of identifierCards(); track item.key) {
+      <div class="col-auto mb-3">
+        <app-label-card [label]="item.label" [value]="item.value" [linkUrl]="item.linkUrl" />
+      </div>
+    }
   </div>
 </ng-container>

@@ -355,6 +355,28 @@ public class ScannerServiceTests: AbstractDbTest
     }
 
     [Fact]
+    public async Task ScanLibrary_ComicUpc_ReachesTheChapterIdentifiers()
+    {
+        var (unitOfWork, _, _) = await CreateDatabase();
+        var scannerHelper = new ScannerHelper(unitOfWork, _testOutputHelper);
+        var infos = new Dictionary<string, ComicInfo>
+        {
+            ["Bettie Page v01.cbz"] = new() { Series = "Bettie Page", GTIN = "725130260130" },
+            ["Bettie Page v02.cbz"] = new() { Series = "Bettie Page", GTIN = "978-0-306-40615-7" },
+        };
+        var library = await scannerHelper.GenerateScannerData(nameof(ScanLibrary_ComicUpc_ReachesTheChapterIdentifiers) + " - Manga",
+            ["Bettie Page/Bettie Page v01.cbz", "Bettie Page/Bettie Page v02.cbz"], infos);
+
+        await scannerHelper.CreateServices().ScanLibrary(library.Id);
+
+        var series = Assert.Single((await unitOfWork.LibraryRepository.GetLibraryForIdAsync(library.Id, LibraryIncludes.Series))!.Series);
+        var chapters = series.Volumes.OrderBy(v => v.MinNumber).Select(v => Assert.Single(v.Chapters)).ToList();
+        Assert.Equal("upc:725130260130", chapters[0].Identifiers);
+        Assert.Equal(string.Empty, chapters[1].Identifiers);
+        Assert.Equal("978-0-306-40615-7", chapters[1].ISBN);
+    }
+
+    [Fact]
     public async Task ScanLibrary_LocalizedSeries2()
     {
         var (unitOfWork, _, _) = await CreateDatabase();

@@ -87,5 +87,25 @@ public class ComicInfoTests
 
         Assert.Equal(string.Empty, info.Isbn);
     }
+
+    [Fact]
+    public void CleanComicInfo_KeepsAGtinThatIsNotAnIsbnAsTheUpc()
+    {
+        var info = new ComicInfo { GTIN = "725130260130" };
+
+        info.CleanComicInfo();
+
+        Assert.Equal("upc:725130260130", info.Identifiers);
+    }
+
+    [Fact]
+    public void CleanComicInfo_AGtinThatIsAnIsbnIsNoUpc()
+    {
+        var info = new ComicInfo { GTIN = "978-0-306-40615-7" };
+
+        info.CleanComicInfo();
+
+        Assert.Equal(string.Empty, info.Identifiers);
+    }
     #endregion
 }

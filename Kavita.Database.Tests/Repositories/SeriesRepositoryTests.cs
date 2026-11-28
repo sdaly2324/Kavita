@@ -655,12 +655,13 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
     }
 
     [Fact]
-    public async Task ChapterDto_CarriesTheOmnibusCountAndContents()
+    public async Task ChapterDto_CarriesTheOmnibusFieldsAndIdentifiers()
     {
         var (unitOfWork, context, _) = await CreateDatabase();
         var series = SingleBookSeries("The Sword of Shannara Trilogy", 3);
         var chapter = series.Volumes[0].Chapters[0];
         chapter.OmnibusContents = "The Sword of Shannara; The Elfstones of Shannara; The Wishsong of Shannara";
+        chapter.Identifiers = "amazon:0345453751,goodreads:15575";
         var userId = await AddReadableLibrary(unitOfWork, context, series);
 
         var dto = await unitOfWork.ChapterRepository.GetChapterDtoAsync(chapter.Id, userId);
@@ -668,6 +669,7 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
         Assert.NotNull(dto);
         Assert.Equal(3, dto.OmnibusCount);
         Assert.Equal("The Sword of Shannara; The Elfstones of Shannara; The Wishsong of Shannara", dto.OmnibusContents);
+        Assert.Equal("amazon:0345453751,goodreads:15575", dto.Identifiers);
     }
 
     #endregion

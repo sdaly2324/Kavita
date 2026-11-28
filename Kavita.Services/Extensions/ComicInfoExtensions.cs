@@ -35,6 +35,11 @@ public static class ComicInfoExtensions
             if (!string.IsNullOrEmpty(info.GTIN))
             {
                 info.Isbn = ParseGtin(info.GTIN);
+                // A GTIN that is no ISBN is the comic's UPC barcode: keep it instead of dropping it
+                if (string.IsNullOrEmpty(info.Isbn))
+                {
+                    info.Identifiers = BookIdentifiers.Add(info.Identifiers, "upc", info.GTIN);
+                }
             }
 
             if (!string.IsNullOrEmpty(info.Number))

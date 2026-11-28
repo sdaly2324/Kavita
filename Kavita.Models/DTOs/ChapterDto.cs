@@ -98,6 +98,8 @@ public class ChapterDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCoverImageD
     public int OmnibusCount { get; set; }
     /// <inheritdoc cref="Chapter.OmnibusContents"/>
     public string OmnibusContents { get; set; } = string.Empty;
+    /// <inheritdoc cref="Chapter.Identifiers"/>
+    public string Identifiers { get; set; } = string.Empty;
 
     #region Metadata
 
