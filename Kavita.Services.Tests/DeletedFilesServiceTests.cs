@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using Kavita.Common;
 using Kavita.Models.DTOs.Deletion;
@@ -89,6 +91,32 @@ public class DeletedFilesServiceTests
         _service.MoveToDeletedFolder(DeletedRoot, [InLibrary("C:/lib/EPUB/Only.epub", "C:/lib/EPUB/")], LocalNow);
 
         Assert.True(_fileSystem.Directory.Exists("C:/lib/EPUB"));
+    }
+
+    [Fact]
+    public void Move_EmptiedFolderCannotBeRemoved_StillSucceeds()
+    {
+        // A folder Explorer or antivirus holds open: removing it throws. The cleanup is cosmetic - the move already
+        // happened, so the delete must still succeed (else Kavita keeps the book while its file is gone)
+        AddFile("C:/lib/EPUB/Fiction/Old/Only.epub");
+        var lockedFolders = Substitute.For<IDirectory>();
+        lockedFolders.Exists(Arg.Any<string>()).Returns(ci => _fileSystem.Directory.Exists(ci.Arg<string>()));
+        lockedFolders.CreateDirectory(Arg.Any<string>()).Returns(ci => _fileSystem.Directory.CreateDirectory(ci.Arg<string>()));
+        lockedFolders.EnumerateFileSystemEntries(Arg.Any<string>())
+            .Returns(ci => _fileSystem.Directory.EnumerateFileSystemEntries(ci.Arg<string>()));
+        lockedFolders.When(d => d.Delete(Arg.Any<string>())).Do(_ => throw new IOException("The process cannot access the file"));
+        var fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.File.Returns(_fileSystem.File);
+        fileSystem.Path.Returns(_fileSystem.Path);
+        fileSystem.Directory.Returns(lockedFolders);
+        var service = new DeletedFilesService(new DirectoryService(Substitute.For<ILogger<DirectoryService>>(), fileSystem),
+            Substitute.For<ILogger<DeletedFilesService>>());
+
+        var moved = service.MoveToDeletedFolder(DeletedRoot,
+            [InLibrary("C:/lib/EPUB/Fiction/Old/Only.epub", "C:/lib/EPUB/")], LocalNow);
+
+        Assert.Single(moved);
+        Assert.True(_fileSystem.File.Exists("C:/deleted/EPUB/Fiction/Old/Only.epub"));
     }
 
     [Fact]

@@ -119,14 +119,25 @@ public class DeletedFilesService(IDirectoryService directoryService, ILogger<Del
         }
     }
 
+    /// <summary>
+    /// Cosmetic cleanup after the files moved: a folder that cannot be removed (held open by Explorer, antivirus, a scan)
+    /// is left behind with a warning, never failing the delete - the files are already gone from the library
+    /// </summary>
     private void RemoveEmptiedFolders(string folder, string root)
     {
-        while (!string.Equals(FileSystem.Path.TrimEndingDirectorySeparator(folder), root, StringComparison.OrdinalIgnoreCase)
-               && FileSystem.Directory.Exists(folder)
-               && !FileSystem.Directory.EnumerateFileSystemEntries(folder).Any())
+        try
         {
-            FileSystem.Directory.Delete(folder);
-            folder = FileSystem.Path.GetDirectoryName(folder)!;
+            while (!string.Equals(FileSystem.Path.TrimEndingDirectorySeparator(folder), root, StringComparison.OrdinalIgnoreCase)
+                   && FileSystem.Directory.Exists(folder)
+                   && !FileSystem.Directory.EnumerateFileSystemEntries(folder).Any())
+            {
+                FileSystem.Directory.Delete(folder);
+                folder = FileSystem.Path.GetDirectoryName(folder)!;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not remove emptied folder {Folder}; leaving it", folder);
         }
     }
 }
