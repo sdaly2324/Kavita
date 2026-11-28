@@ -475,6 +475,14 @@ public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepo
             .SingleOrDefaultAsync(ct);
     }
 
+    public async Task<IList<int>> GetSeriesIdsWithoutVolumesAsync(IReadOnlyCollection<int> seriesIds, CancellationToken ct = default)
+    {
+        return await context.Series
+            .Where(s => seriesIds.Contains(s.Id) && !s.Volumes.Any())
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+    }
+
     /// <summary>
     /// Returns Full Series including all external links
     /// </summary>

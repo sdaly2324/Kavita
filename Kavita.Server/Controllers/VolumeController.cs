@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using System.Linq;
+using System.Threading.Tasks;
 using Kavita.API.Database;
 using Kavita.API.Repositories;
 using Kavita.API.Services;
@@ -15,7 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Kavita.Server.Controllers;
 
 public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService localizationService, IEventHub eventHub,
-    IDeletedFilesService deletedFilesService)
+    IDeletedFilesService deletedFilesService, ISeriesService seriesService)
     : BaseApiController
 {
     /// <summary>
@@ -81,6 +82,7 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
         if (await unitOfWork.CommitAsync(ct))
         {
             await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved, MessageFactory.VolumeRemovedEvent(volume.Id, volume.SeriesId), false, ct);
+            await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [volume.SeriesId], ct);
             return Ok(true);
         }
 
@@ -122,6 +124,7 @@ public class VolumeController(IUnitOfWork unitOfWork, ILocalizationService local
             await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved, MessageFactory.VolumeRemovedEvent(volume.Id, volume.SeriesId), false, ct);
         }
 
+        await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, volumes.Select(v => v.SeriesId).Distinct().ToList(), ct);
         return Ok(true);
     }
 }

@@ -32,7 +32,8 @@ public class ChapterController(
     IEventHub eventHub,
     IEntityNamingService namingService,
     ILogger<ChapterController> logger,
-    IDeletedFilesService deletedFilesService)
+    IDeletedFilesService deletedFilesService,
+    ISeriesService seriesService)
     : BaseApiController
 {
 
@@ -260,6 +261,8 @@ public class ChapterController(
                 await eventHub.SendMessageAsync(MessageFactory.VolumeRemoved,
                     MessageFactory.VolumeRemovedEvent(volumeId, seriesId), false, ct);
             }
+
+            if (removedVolumes.Count > 0) await seriesService.DeleteEmptiedSeriesAsync(unitOfWork, [seriesId], ct);
 
             return Ok(true);
         }

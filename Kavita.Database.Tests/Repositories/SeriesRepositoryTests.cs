@@ -584,4 +584,32 @@ public class SeriesRepositoryTests(ITestOutputHelper testOutputHelper) : Abstrac
     }
 
     #endregion
+
+    #region GetSeriesIdsWithoutVolumesAsync
+
+    [Fact]
+    public async Task GetSeriesIdsWithoutVolumes_ReturnsOnlyTheEmptiedSeries()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var emptied = new SeriesBuilder("Emptied").Build();
+        var kept = new SeriesBuilder("Kept").WithVolume(VolumeOfBooks("1", 1)).Build();
+        await AddReadableLibrary(unitOfWork, context, emptied, kept);
+
+        var ids = await unitOfWork.SeriesRepository.GetSeriesIdsWithoutVolumesAsync([emptied.Id, kept.Id]);
+
+        Assert.Equal([emptied.Id], ids);
+    }
+
+    [Fact]
+    public async Task GetSeriesIdsWithoutVolumes_IgnoresSeriesNotAskedAbout()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var emptyButNotAsked = new SeriesBuilder("Other").Build();
+        var kept = new SeriesBuilder("Kept").WithVolume(VolumeOfBooks("1", 1)).Build();
+        await AddReadableLibrary(unitOfWork, context, emptyButNotAsked, kept);
+
+        Assert.Empty(await unitOfWork.SeriesRepository.GetSeriesIdsWithoutVolumesAsync([kept.Id]));
+    }
+
+    #endregion
 }
