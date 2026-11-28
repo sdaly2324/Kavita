@@ -132,6 +132,26 @@ public class GenreRepository(DataContext context, IMapper mapper) : IGenreReposi
         return missingGenres.Select(normalizedName => normalizedToOriginalMap[normalizedName]).ToList();
     }
 
+    public async Task<int> RespellAsync(ICollection<string> genreNames, CancellationToken ct = default)
+    {
+        var spellings = genreNames.Select(n => n.Trim()).Where(n => n.Length > 0)
+            .GroupBy(n => n.ToNormalized())
+            .ToDictionary(group => group.Key, group => group.Distinct().ToList());
+        var normalizedNames = spellings.Keys.ToList();
+
+        var respelled = 0;
+        foreach (var genre in await context.Genre.Where(g => normalizedNames.Contains(g.NormalizedTitle)).ToListAsync(ct))
+        {
+            var fileSpellings = spellings[genre.NormalizedTitle];
+            if (fileSpellings.Contains(genre.Title)) continue;
+
+            genre.Title = fileSpellings[0];
+            respelled++;
+        }
+
+        return respelled;
+    }
+
     public async Task<PagedList<BrowseGenreDto>> GetBrowseableGenre(int userId, UserParams userParams,
         CancellationToken ct = default)
     {

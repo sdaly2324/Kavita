@@ -1228,8 +1228,11 @@ public class ScannerService(
                 unitOfWork.GenreRepository.Attach(newGenre);
             }
 
+            // An existing genre takes the files' spelling once none of them uses the stored one ("fantasy" -> "Fantasy")
+            var respelled = await unitOfWork.GenreRepository.RespellAsync(genres);
+
             // Commit changes
-            if (nonExistingGenres.Count > 0)
+            if (nonExistingGenres.Count > 0 || respelled > 0)
             {
                 await unitOfWork.CommitAsync();
             }
@@ -1261,8 +1264,11 @@ public class ScannerService(
                 unitOfWork.TagRepository.Attach(newTag);
             }
 
+            // An existing tag takes the files' spelling once none of them uses the stored one
+            var respelled = await unitOfWork.TagRepository.RespellAsync(tags);
+
             // Commit changes
-            if (nonExistingTags.Count > 0)
+            if (nonExistingTags.Count > 0 || respelled > 0)
             {
                 await unitOfWork.CommitAsync();
             }

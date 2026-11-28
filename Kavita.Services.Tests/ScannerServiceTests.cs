@@ -9,6 +9,7 @@ using Kavita.Models.Metadata;
 using Kavita.Models.Parser;
 using Kavita.Services.Scanner;
 using Kavita.Services.Tests.Helpers;
+using Microsoft.EntityFrameworkCore;
 using Xunit.Abstractions;
 
 namespace Kavita.Services.Tests;
@@ -374,6 +375,30 @@ public class ScannerServiceTests: AbstractDbTest
         Assert.Equal("upc:725130260130", chapters[0].Identifiers);
         Assert.Equal(string.Empty, chapters[1].Identifiers);
         Assert.Equal("978-0-306-40615-7", chapters[1].ISBN);
+    }
+
+    /// <summary>
+    /// A genre keeps the spelling it was first seen with; once no file spells it that way any more, a scan takes the
+    /// files' spelling (Sean's dev library showed "fantasy" next to "Fiction" long after every file said "Fantasy").
+    /// </summary>
+    [Fact]
+    public async Task ScanLibrary_GenreRespelledInEveryFile_TakesTheNewSpelling()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        context.Genre.Add(new Kavita.Models.Builders.GenreBuilder("fantasy").Build());
+        await context.SaveChangesAsync();
+        var scannerHelper = new ScannerHelper(unitOfWork, _testOutputHelper);
+        var infos = new Dictionary<string, ComicInfo>
+        {
+            ["Shannara v01.cbz"] = new() { Series = "Shannara", Genre = "Fiction, Fantasy" },
+        };
+        var library = await scannerHelper.GenerateScannerData(nameof(ScanLibrary_GenreRespelledInEveryFile_TakesTheNewSpelling) + " - Manga",
+            ["Shannara/Shannara v01.cbz"], infos);
+
+        await scannerHelper.CreateServices().ScanLibrary(library.Id);
+
+        var titles = context.Genre.AsNoTracking().Select(g => g.Title).OrderBy(t => t).ToList();
+        Assert.Equal(["Fantasy", "Fiction"], titles);
     }
 
     [Fact]
