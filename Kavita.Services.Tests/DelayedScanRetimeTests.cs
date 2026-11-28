@@ -11,8 +11,11 @@ public class DelayedScanRetimeTests
         return new ScanJob(jobId, target, force, true, ScanJobState.Scheduled, Now.AddMinutes(-createdMinutesAgo), Now + runIn);
     }
 
+    /// <summary>
+    /// The next scan in line starts as soon as the scanner is free, no idle minute in between (Sean, 2026-11-27)
+    /// </summary>
     [Fact]
-    public void OldestByCreatedAt_RunsInOneMinute()
+    public void OldestByCreatedAt_RunsNow()
     {
         var jobs = new[]
         {
@@ -23,7 +26,7 @@ public class DelayedScanRetimeTests
 
         var plan = DelayedScanRetime.Plan(jobs, Now);
 
-        Assert.Equal(Now.AddMinutes(1), plan.Moves.Single(m => m.JobId == "40").RunAtUtc);
+        Assert.Equal(Now, plan.Moves.Single(m => m.JobId == "40").RunAtUtc);
         Assert.Empty(plan.Deletes);
     }
 
@@ -39,7 +42,7 @@ public class DelayedScanRetimeTests
 
         var plan = DelayedScanRetime.Plan(jobs, Now);
 
-        var queuedAt = Now.AddMinutes(1).AddHours(3);
+        var queuedAt = Now.AddHours(3);
         Assert.Equal(queuedAt, plan.Moves.Single(m => m.JobId == "41").RunAtUtc);
         Assert.Equal(queuedAt, plan.Moves.Single(m => m.JobId == "42").RunAtUtc);
     }
@@ -59,14 +62,24 @@ public class DelayedScanRetimeTests
 
         Assert.Equal(["12"], plan.Deletes);
         Assert.Equal(
-            [new RetimeMove("10", Now.AddMinutes(1)), new RetimeMove("11", Now.AddMinutes(1).AddHours(3))],
+            [new RetimeMove("10", Now), new RetimeMove("11", Now.AddHours(3))],
             plan.Moves);
     }
 
     [Fact]
-    public void OldestAlreadyDueSooner_IsNotPushedBack()
+    public void OldestDueInSeconds_StillRunsNow()
     {
         var jobs = new[] { Job("40", ScanTarget.Library(2), false, 28, TimeSpan.FromSeconds(20)) };
+
+        var plan = DelayedScanRetime.Plan(jobs, Now);
+
+        Assert.Equal([new RetimeMove("40", Now)], plan.Moves);
+    }
+
+    [Fact]
+    public void OldestAlreadyDue_IsLeftAlone()
+    {
+        var jobs = new[] { Job("40", ScanTarget.Library(2), false, 28, TimeSpan.FromSeconds(-5)) };
 
         var plan = DelayedScanRetime.Plan(jobs, Now);
 

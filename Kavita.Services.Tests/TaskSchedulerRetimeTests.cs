@@ -60,7 +60,7 @@ public class TaskSchedulerRetimeTests
 
         var book = scans[0];
         Assert.Equal(bookId, book.JobId);
-        Assert.InRange(book.RunAtUtc, before.AddMinutes(1).AddSeconds(-1), after.AddMinutes(1).AddSeconds(1));
+        Assert.InRange(book.RunAtUtc, before.AddSeconds(-1), after.AddSeconds(1));
 
         var series = scans[1];
         Assert.Equal(seriesId, series.JobId);
@@ -104,7 +104,7 @@ public class TaskSchedulerRetimeTests
         await _taskScheduler.RetimeDelayedScans();
 
         var scan = Assert.Single(TaskScheduler.GetScheduledScans(10).Scans);
-        Assert.True(scan.RunAtUtc < DateTime.UtcNow.AddMinutes(2));
+        Assert.True(scan.RunAtUtc < DateTime.UtcNow.AddSeconds(5), $"waits until {scan.RunAtUtc:O}");
     }
 
     [Fact]

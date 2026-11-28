@@ -197,6 +197,10 @@ public class Startup
         services.AddHangfireServer(options =>
         {
             options.Queues = [TaskSchedulerConstants.ScanQueue, TaskSchedulerConstants.DefaultQueue];
+            // A queued scan is handed on through two scheduled jobs (the retime 5 s after a scan ends, then the next scan
+            // due now). At Hangfire's default 15 s check each waited up to 15 s, ~30 s of idle "waiting" per scan in a
+            // queue. Storage is in memory, so checking every second is cheap.
+            options.SchedulePollingInterval = TimeSpan.FromSeconds(1);
         });
     }
 
