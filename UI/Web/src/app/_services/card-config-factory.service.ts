@@ -103,6 +103,8 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
+      missingCountFunc: (s) => s.missingCount,
+      comingCountFunc: (s) => s.comingCount,
       showErrorFunc: (s) => s.pages === 0,
       ariaLabelFunc: (s) => s.name,
 
@@ -421,6 +423,8 @@ export class CardConfigFactory {
 
       formatBadgeFunc: (s) => s.format,
       countFunc: (s) => s.bookCount,
+      missingCountFunc: (s) => s.missingCount,
+      comingCountFunc: (s) => s.comingCount,
       showErrorFunc: (s) => false,
       ariaLabelFunc: (s) => s.seriesName,
 

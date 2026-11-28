@@ -164,9 +164,19 @@ export class EntityCardComponent<T> implements OnInit {
     this.config().countFunc?.(this.data()) ?? 0
   );
 
-  /** How many books an omnibus holds (0 hides the red badge) */
+  /** How many books an omnibus holds (0 hides the deep purple badge) */
   protected readonly omnibusCount: Signal<number> = computed(() =>
     this.config().omnibusCountFunc?.(this.data()) ?? 0
+  );
+
+  /** How many of a series' books are Missing stubs (0 hides the red badge) */
+  protected readonly missingCount: Signal<number> = computed(() =>
+    this.config().missingCountFunc?.(this.data()) ?? 0
+  );
+
+  /** How many of a series' books are Coming stubs (0 hides the blue badge) */
+  protected readonly comingCount: Signal<number> = computed(() =>
+    this.config().comingCountFunc?.(this.data()) ?? 0
   );
 
   /** Whether to show error banner */

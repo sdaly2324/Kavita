@@ -67,6 +67,14 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
    * How many books the series holds (see SeriesDto.BookCount on the server). The count badge on every series card.
    */
   bookCount: number;
+  /**
+   * How many of those books are Missing stubs (see SeriesDto.MissingCount). The red badge under the count badge.
+   */
+  missingCount: number;
+  /**
+   * How many of those books are Coming stubs (see SeriesDto.ComingCount). The blue badge under the count badge.
+   */
+  comingCount: number;
   minHoursToRead: number;
   maxHoursToRead: number;
   avgHoursToRead: number;

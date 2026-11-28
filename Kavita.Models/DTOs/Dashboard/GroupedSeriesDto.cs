@@ -36,4 +36,8 @@ public sealed record GroupedSeriesDto
     /// <inheritdoc cref="SeriesDto.BookCount"/>
     /// <remarks>The whole series, not just the recently added books that <see cref="Count"/> counts.</remarks>
     public int BookCount { get; set; }
+    /// <inheritdoc cref="SeriesDto.MissingCount"/>
+    public int MissingCount { get; set; }
+    /// <inheritdoc cref="SeriesDto.ComingCount"/>
+    public int ComingCount { get; set; }
 }

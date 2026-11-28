@@ -80,6 +80,18 @@ public sealed record SeriesDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCove
     /// </summary>
     /// <remarks>Calculated at API-time</remarks>
     public int BookCount { get; set; }
+    /// <summary>
+    /// How many of the series' books are "missing" placeholders: stub files tagged with the genre Missing, for a book
+    /// that is published but not owned. Already inside <see cref="BookCount"/>. The red badge on a series card.
+    /// </summary>
+    /// <remarks>Calculated at API-time</remarks>
+    public int MissingCount { get; set; }
+    /// <summary>
+    /// How many of the series' books are "coming" placeholders: stub files tagged with the genre Coming, for a book
+    /// that is announced but not yet published. Already inside <see cref="BookCount"/>. The blue badge on a series card.
+    /// </summary>
+    /// <remarks>Calculated at API-time</remarks>
+    public int ComingCount { get; set; }
 
     /// <inheritdoc cref="API.Entities.Series.LibraryId"/>
     public int LibraryId { get; set; }
