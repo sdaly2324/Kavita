@@ -25,6 +25,11 @@ public sealed record ServerInfoSlimDto
     /// </summary>
     public required string KavitaVersion { get; set; }
     /// <summary>
+    /// Which build is running: `upstream version-sean.N+commit` on Sean's fork. <see cref="KavitaVersion"/> stays
+    /// upstream's number
+    /// </summary>
+    public string BuildVersion { get; set; } = string.Empty;
+    /// <summary>
     /// The Date Kavita was first installed
     /// </summary>
     public DateTime? FirstInstallDate { get; set; }

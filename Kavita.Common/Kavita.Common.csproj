@@ -4,6 +4,10 @@
         <Company>kavitareader.com</Company>
         <Product>Kavita</Product>
         <AssemblyVersion>0.9.2.0</AssemblyVersion>
+        <!-- Sean's fork build: upstream's AssemblyVersion + -sean.N (2026-12-14). Bump N for another build on the same
+             upstream; after a rebase onto a new upstream version, reset to <new version>-sean.1. Shown as "Build" on
+             Admin > System; BuildInfoTests and kavita-update's build.mjs refuse a stamp that doesn't match. -->
+        <InformationalVersion>0.9.2.0-sean.1</InformationalVersion>
         <NeutralLanguage>en</NeutralLanguage>
         <TieredPGO>true</TieredPGO>
     </PropertyGroup>

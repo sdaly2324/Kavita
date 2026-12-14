@@ -15,6 +15,15 @@
         </div>
       </div>
 
+      @if (serverInfo.buildVersion) {
+        <div class="row">
+          <div class="col-4">
+            <div>{{t('build-version-title')}}</div>
+            <div>{{serverInfo.buildVersion}}</div>
+          </div>
+        </div>
+      }
+
       <div class="row">
         <div class="col-4">
           <div>{{t('first-install-version-title')}}</div>

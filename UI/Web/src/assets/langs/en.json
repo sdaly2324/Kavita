@@ -2704,6 +2704,7 @@
     "manage-system": {
         "title": "About System",
         "version-title": "Version",
+        "build-version-title": "Build",
         "installId-title": "Install ID",
         "more-info-title": "More Info",
         "first-install-version-title": "First Install Version",
