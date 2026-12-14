@@ -98,7 +98,7 @@ public class DelayedScanRetimeTests
         var plan = DelayedScanRetime.Plan(jobs, Now);
 
         Assert.Equal(["20"], plan.Deletes);
-        Assert.Equal([new RetimeMove("21", Now.AddMinutes(1))], plan.Moves);
+        Assert.Equal([new RetimeMove("21", Now)], plan.Moves);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class DelayedScanRetimeTests
         var plan = DelayedScanRetime.Plan(jobs, Now);
 
         Assert.Equal(["30"], plan.Deletes);
-        Assert.Equal([new RetimeMove("31", Now.AddMinutes(1))], plan.Moves);
+        Assert.Equal([new RetimeMove("31", Now)], plan.Moves);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public class DelayedScanRetimeTests
 
         Assert.Empty(plan.Deletes);
         Assert.Equal(
-            [new RetimeMove("32", Now.AddMinutes(1)), new RetimeMove("33", Now.AddMinutes(1).AddHours(3))],
+            [new RetimeMove("32", Now), new RetimeMove("33", Now.AddHours(3))],
             plan.Moves);
     }
 
@@ -147,7 +147,7 @@ public class DelayedScanRetimeTests
 
         Assert.Equal(["50"], plan.Deletes);
         Assert.Equal(
-            [new RetimeMove("52", Now.AddMinutes(1)), new RetimeMove("51", Now.AddMinutes(1).AddHours(3))],
+            [new RetimeMove("52", Now), new RetimeMove("51", Now.AddHours(3))],
             plan.Moves.OrderBy(m => m.RunAtUtc));
     }
 
