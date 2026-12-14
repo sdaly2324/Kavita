@@ -59,6 +59,7 @@ import {ReaderProgressService} from '../../../_services/reader-progress.service'
 import {PrefetchChapterInfo} from "../../../_models/readers/prefetch-chapterinfo";
 import {ChapterCapComponent} from "../../../shared/_components/chapter-cap/chapter-cap.component";
 import {ChapterCapInfo} from "../../../_models/readers/chapter-cap-info";
+import {TwoFingerZoom} from "../../_helpers/two-finger-zoom";
 
 const KEYBIND_TARGETS = [
   {keyBindTarget: KeyBindTarget.PageLeft, description: 'prev-page'},
@@ -74,8 +75,9 @@ const KEYBIND_TARGETS = [
 const PREFETCH_PAGE_WINDOW = 10;
 const END_OF_CHAPTER_CHECK_MS = 250;
 
-// pdf.js has these, ngx's IPDFViewer typing leaves them out. Both turn by a whole spread and return false at the first/last page
-type PdfJsViewer = IPDFViewer & {nextPage(): boolean, previousPage(): boolean};
+// pdf.js has these, ngx's IPDFViewer typing leaves them out. nextPage/previousPage turn by a whole spread and return
+// false at the first/last page; isInPresentationMode is what pdf.js checks before its own pinch-zoom
+type PdfJsViewer = IPDFViewer & {nextPage(): boolean, previousPage(): boolean, readonly isInPresentationMode: boolean};
 
 const THEME_COLORS: {[key: string]: {background: string, font: string, border: string, iconFilter: string}} = {
   'dark': {
@@ -174,6 +176,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
   protected bookTitle = signal('');
   private bookInfo: BookInfo | null = null;
   private viewerScrollWatched = false;
+  private twoFingerZoomEnabled = false;
   /**
    * True from a document load until the reader's first key, wheel, pointer or touch. A new document reports pages
    * the reader did not turn to (a reset to page 1, a neighbour of targetPage), so nothing is saved until then
@@ -612,6 +615,7 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
     this.awaitingReaderInput = true;
     this.isLoading.set(false);
     this.watchViewerScroll();
+    this.enableTwoFingerZoom();
     this.keepChapterCapsInViewer();
 
     // Loading hides the caps, which drops a focused card's focus to <body>
@@ -665,6 +669,19 @@ export class PdfReaderComponent implements OnInit, OnDestroy {
       filter(() => !this.awaitingReaderInput && this.isLastPageEndInView()),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe(() => this.saveProgress());
+  }
+
+  // Two-finger pinch and pan stretch the pages on the GPU and hand pdf.js the zoom once, on lift (TwoFingerZoom)
+  private enableTwoFingerZoom() {
+    if (this.twoFingerZoomEnabled) return;
+    const container = this.document.querySelector<HTMLElement>('#viewerContainer');
+    const viewer = this.document.querySelector<HTMLElement>('#viewer');
+    if (!container || !viewer) return;
+
+    this.twoFingerZoomEnabled = true;
+    const listeners = new AbortController();
+    this.destroyRef.onDestroy(() => listeners.abort());
+    new TwoFingerZoom(container, viewer, () => this.getPdfViewer()).attach(listeners.signal);
   }
 
   exitReader() {
