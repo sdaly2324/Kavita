@@ -610,14 +610,16 @@ public partial class BookService(
             return identifier.Scheme.Equals("ISBN", StringComparison.InvariantCultureIgnoreCase);
         }
 
-        if (!string.IsNullOrEmpty(identifier.Id))
+        // An ISBN-prefixed value is an ISBN whatever its id: publishers and Calibre use bookid, PrimaryID, uid...
+        if (identifier.Identifier.StartsWith("ISBN:", StringComparison.InvariantCultureIgnoreCase)
+            || identifier.Identifier.StartsWith("URN:ISBN:", StringComparison.InvariantCultureIgnoreCase))
         {
-            // https://www.w3.org/TR/epub-33/#sec-opf-dcidentifier
-            return identifier.Id.Equals("pub-id", StringComparison.InvariantCultureIgnoreCase);
+            return true;
         }
 
-        return identifier.Identifier.StartsWith("ISBN:", StringComparison.InvariantCultureIgnoreCase)
-            || identifier.Identifier.StartsWith("URN:ISBN:", StringComparison.InvariantCultureIgnoreCase);
+        // A bare value is the ISBN only under id="pub-id": https://www.w3.org/TR/epub-33/#sec-opf-dcidentifier
+        return !string.IsNullOrEmpty(identifier.Id)
+            && identifier.Id.Equals("pub-id", StringComparison.InvariantCultureIgnoreCase);
     }
 
     /// <summary>
@@ -650,7 +652,9 @@ public partial class BookService(
     {
         var isbn = identifier.Identifier
             .Replace("urn:isbn:", string.Empty, StringComparison.InvariantCultureIgnoreCase)
-            .Replace("isbn:", string.Empty, StringComparison.InvariantCultureIgnoreCase);
+            .Replace("isbn:", string.Empty, StringComparison.InvariantCultureIgnoreCase)
+            .Replace("-", string.Empty)
+            .Replace(" ", string.Empty);
 
         if (!ArticleNumberHelper.IsValidIsbn10(isbn) && !ArticleNumberHelper.IsValidIsbn13(isbn))
         {

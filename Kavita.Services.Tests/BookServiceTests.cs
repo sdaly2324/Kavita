@@ -493,6 +493,53 @@ public class BookServiceTests
         }
     }
 
+    [Theory]
+    // An ISBN-prefixed value is an ISBN whatever its id (publishers and Calibre use bookid, PrimaryID, uid...)
+    [InlineData("<dc:identifier id=\"bookid\">ISBN:9780062406781</dc:identifier>", "9780062406781")]
+    [InlineData("<dc:identifier id=\"PrimaryID\">urn:isbn:9780062406781</dc:identifier>", "9780062406781")]
+    // EPUB 3.3: a bare number is the ISBN only under id="pub-id"
+    [InlineData("<dc:identifier id=\"pub-id\">9780062406781</dc:identifier>", "9780062406781")]
+    // Hyphens and spaces are dropped before the number is checked
+    [InlineData("<dc:identifier id=\"bookid\">ISBN:978-0-14-190968-4</dc:identifier>", "9780141909684")]
+    [InlineData("<dc:identifier>urn:isbn:978 0 14 190968 4</dc:identifier>", "9780141909684")]
+    public void Epub_IsbnIdentifier_IsRead(string identifier, string isbn)
+    {
+        var epub = EpubWithMeta(identifier);
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.Equal(isbn, comicInfo.Isbn);
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
+    }
+
+    [Theory]
+    [InlineData("<dc:identifier id=\"uuid_id\">urn:uuid:4399e94f-af20-4ecb-9b2b-d8fb9ff1eb8e</dc:identifier>")]
+    // 0765324253 is a valid ISBN-10, but the scheme says it is an Amazon id
+    [InlineData("<dc:identifier id=\"amazon\" opf:scheme=\"AMAZON\">0765324253</dc:identifier>")]
+    // A bare number under any id but pub-id stays unread
+    [InlineData("<dc:identifier id=\"bookid\">9780062406781</dc:identifier>")]
+    public void Epub_NonIsbnIdentifier_IsNotTheIsbn(string identifier)
+    {
+        var epub = EpubWithMeta(identifier);
+        try
+        {
+            var comicInfo = _bookService.GetComicInfo(epub, out _);
+
+            Assert.NotNull(comicInfo);
+            Assert.True(string.IsNullOrEmpty(comicInfo.Isbn), $"Isbn was '{comicInfo.Isbn}'");
+        }
+        finally
+        {
+            File.Delete(epub);
+        }
+    }
+
     [Fact]
     public void Epub_WithOnlyAUrlIdentifier_HasNoIdentifiers()
     {
