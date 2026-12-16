@@ -93,6 +93,7 @@
               ]
             },
             "proxy": {
+              "outputHashing": "none",
               "fileReplacements": [
                 {
                   "replace": "src/environments/environment.ts",
