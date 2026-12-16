@@ -25,7 +25,7 @@
     } @else {
       @for (chapterGroup of displayedChapters(); track chapterGroup.title + chapterGroup.children.length) {
         <ul [id]="`${$index}`" class="chapter-title">
-          <li class="{{isChapterSelected(chapterGroup) ? 'active': ''}}" (click)="loadChapterPage(chapterGroup.page, '')">
+          <li class="{{isChapterSelected(chapterGroup) ? 'active': ''}}" (click)="loadChapterPage(chapterGroup.page, chapterGroup.part ?? '')">
             {{chapterGroup.title}}
           </li>
           @for(chapter of chapterGroup.children; track chapter.title + chapter.part) {
