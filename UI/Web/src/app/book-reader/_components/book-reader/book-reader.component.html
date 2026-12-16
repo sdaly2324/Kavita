@@ -149,18 +149,30 @@
         <div class="d-flex mt-2 justify-content-center">
           @if(!isLoading()) {
             @let chapter = chapterPage();
-            <span class="me-1">
-              @switch (chapter.kind) {
-                @case ('page') {
-                  <a class="btn-link" style="width: 100%" href="javascript:void(0);" (click)="goToPage()" [title]="t('go-to-page')">
-                    {{t('chapter-page-label', {page: chapter.page, total: chapter.total})}}</a>
+            @let book = bookPage();
+            <!-- tap: "Ch page" <-> "Bk page"; hold: go to a page in what it shows -->
+            <span class="me-1 page-label" role="button" tabindex="0" [title]="t('page-label-title')"
+                  (click)="switchPageLabelMode($event)" (keydown.enter)="switchPageLabelMode($event)"
+                  (pointerdown)="startPageLabelPress()" (pointerup)="endPageLabelPress()"
+                  (pointercancel)="endPageLabelPress()" (pointerleave)="endPageLabelPress()"
+                  (contextmenu)="$event.preventDefault()">
+              @if (pageLabelMode() === 'book' && book.kind !== 'unsupported') {
+                @if (book.kind === 'page') {
+                  {{t('book-page-label', {page: book.page, total: book.total})}}
+                } @else {
+                  {{t('book-page-counting-label')}}
                 }
-                @case ('one-page-file') {
-                  <!-- a title page or epigraph: "Ch page 1/1" would be noise -->
-                }
-                @default {
-                  <a class="btn-link" style="width: 100%" href="javascript:void(0);" (click)="goToPage()" [title]="t('go-to-page')">
-                    {{t('page-num-label', {page: virtualizedPageNum() + 1})}}</a> / {{virtualizedMaxPages()}}
+              } @else {
+                @switch (chapter.kind) {
+                  @case ('page') {
+                    {{t('chapter-page-label', {page: chapter.page, total: chapter.total})}}
+                  }
+                  @case ('one-page-file') {
+                    <!-- a title page or epigraph: "Ch page 1/1" would be noise -->
+                  }
+                  @default {
+                    {{t('page-num-label', {page: virtualizedPageNum() + 1})}} / {{virtualizedMaxPages()}}
+                  }
                 }
               }
             </span>

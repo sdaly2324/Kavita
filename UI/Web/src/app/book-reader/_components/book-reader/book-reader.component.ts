@@ -98,6 +98,24 @@ type Container = {left: number, right: number, top: number, bottom: number, widt
 type ChapterPage = {kind: 'page', page: number, total: number} | {kind: 'one-page-file'} | {kind: 'unsupported'};
 /** The file being read, as pages: the one on screen, how many, and which one an element is on (all 1-based) */
 type LaidOutPages = {current: number, total: number, pageOf: (elem: Element) => number};
+/** The bottom bar's place in the whole book: page N of M, still counting the book's pages, or not countable */
+type BookPage = {kind: 'page', page: number, total: number} | {kind: 'counting'} | {kind: 'unsupported'};
+/** The pages each file of the book lays out to in the current settings, in file order */
+type FilePageCounts = number[] | 'counting' | 'failed';
+/**
+ * Where you are reading: the first character on screen (a text node of the file and the offset in it) as of your last
+ * move, the layout it was read in, and the scroll the reader set when it last brought it back
+ */
+type ReadingPlace = {file: number, node: Text, offset: number, layoutKey: string, restoredScroll?: number};
+/** Which place the bottom bar shows ("Ch page" or "Bk page"); tapping it switches */
+type PageLabelMode = 'chapter' | 'book';
+
+/** Stored per device: the page label mode last picked */
+const PAGE_LABEL_MODE_KEY = 'kavita-book-reader-page-label-mode';
+/** ms a press on the page label must last to open "Go to page" instead of switching the mode */
+const LONG_PRESS_MS = 500;
+/** ms to wait for a file's images while counting the book's pages: an image that never loads must not stall the count */
+const IMAGE_WAIT_MS = 3000;
 
 const TOP_OFFSET = -(50 + 10) * 1.5; // px the sticky header takes up // TODO: Do I need this or can I change it with new fixed top height
 
@@ -218,6 +236,52 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    * The bottom bar's place in the chapter ("Ch page 2/10"), measured after every page load, page turn and scroll
    */
   chapterPage = signal<ChapterPage>({kind: 'unsupported'});
+  /**
+   * The file on screen as pages (the page on screen, how many), from the same measure as chapterPage
+   */
+  filePages = signal<{current: number, total: number} | null>(null);
+  /**
+   * The pages each file of the book lays out to in the current settings (see countBookPages)
+   */
+  filePageCounts = signal<FilePageCounts>('counting');
+  /**
+   * Whether the bottom bar shows "Ch page" or "Bk page", per device
+   */
+  pageLabelMode = signal<PageLabelMode>(localStorage.getItem(PAGE_LABEL_MODE_KEY) === 'book' ? 'book' : 'chapter');
+  /**
+   * The bottom bar's place in the whole book ("Bk page 56/432"): the pages of every earlier file, plus this file's
+   */
+  bookPage = computed<BookPage>(() => {
+    const counts = this.filePageCounts();
+    const here = this.filePages();
+    if (counts === 'failed' || this.writingStyle() === WritingStyle.Vertical) return {kind: 'unsupported'};
+    if (counts === 'counting' || here === null || counts.length !== this.maxPages()) return {kind: 'counting'};
+
+    const file = this.pageNum();
+    const pagesBefore = counts.slice(0, file).reduce((sum, pages) => sum + pages, 0);
+    // This file's pages come from the reader's own layout, so the label agrees with the page turns
+    const total = counts.reduce((sum, pages) => sum + pages, 0) - counts[file] + here.total;
+    return {kind: 'page', page: pagesBefore + here.current, total};
+  });
+  /**
+   * The book's page count: the layout it was counted for (bookLayoutKey), counts already made per layout, and a
+   * generation that stops a count made stale by a newer one
+   */
+  private bookPageCount = {layoutKey: '', generation: 0, countsByLayout: new Map<string, number[]>()};
+  /**
+   * Every file of the book, fetched once per book for counting its pages
+   */
+  private bookFiles?: {chapterId: number, html: Promise<string[]>};
+  /**
+   * The page of the file to show once it has loaded (go to page into another file)
+   */
+  private pendingFilePage?: number;
+  /**
+   * Your place, kept through font, spacing, margin and window changes (keepReadingPlace)
+   */
+  private readingPlace?: ReadingPlace;
+  private pageLabelPressTimeout?: ReturnType<typeof setTimeout>;
+  private isPageLabelLongPress = false;
   /**
    * Current Page
    */
@@ -733,7 +797,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
             break;
           }
           case KeyBindTarget.GoTo:
-            await this.goToPage();
+            await this.goToPageInLabel();
             break;
           case KeyBindTarget.ToggleFullScreen:
             this.toggleFullscreen();
@@ -791,12 +855,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       .subscribe();
 
     // The column layouts page by scrolling the book content, not the reader, and the reader scrolls it on its own
-    // too (back to your place after a font change): keep the bottom bar's "Ch page 2/10" current through those
+    // too (back to your place after a font change): keep the bottom bar's page label current through those
     fromEvent(this.bookContentElemRef().nativeElement, 'scroll')
       .pipe(
         debounceTime(100),
         takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.refreshChapterPage());
+      .subscribe(() => this.keepPlaceAndRefreshPageLabels());
 
     const mouseMove$ = fromEvent<MouseEvent>(this.bookContainerElemRef().nativeElement, 'mousemove');
     const touchMove$ = fromEvent<TouchEvent>(this.bookContainerElemRef().nativeElement, 'touchmove');
@@ -912,7 +976,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       this.lastSeenScrollPartPath = xpath; // Keep this scoped so we can appropriately handle before saving
     }
 
-    this.refreshChapterPage();
+    this.keepPlaceAndRefreshPageLabels();
 
     if (this.lastSeenScrollPartPath !== '' && !bypassSave) {
       this.saveProgress();
@@ -944,6 +1008,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.pageLabelPressTimeout);
+    this.bookPageCount.generation++; // stops a count still running
     this.clearTimeout(this.clickToPaginateVisualOverlayTimeout);
     this.clearTimeout(this.clickToPaginateVisualOverlayTimeout2);
     this.clearTimeout(this.delayedScrollEventTimeout);
@@ -1165,39 +1231,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.updateWidthAndHeightCalcs();
     this.updateImageSizes();
 
-    // Refresh page styles to handle margin changes on window resize
+    // Refresh page styles to handle margin changes on window resize; they also bring your place back (keepReadingPlace)
     this.applyPageStyles(this.pageStyles());
-
-    // Attempt to restore the reading position
-    this.snapScrollOnResize();
 
     afterFrame(() => {
       this.injectImageBookmarkIndicators(true);
     });
-  }
-
-  /**
-   * Only applies to non BookPageLayoutMode.Default and WritingStyle Horizontal
-   * @private
-   */
-  private snapScrollOnResize() {
-    // If a scroll is pending, let it finish, to not snap to the current (potentially incorrect) position.
-    if (this.hasDelayedScroll) return;
-
-    const layoutMode = this.layoutMode();
-    if (layoutMode === BookPageLayoutMode.Default) return;
-
-    const resumeElement = this.lastSeenScrollPartPath || (this.getFirstVisibleElementXPath() ?? '');
-    if (resumeElement) {
-
-      if (this.debugMode()) {
-        const element = this.getElementFromXPath(resumeElement);
-        //console.log('Attempting to snap to element: ', element);
-        this.logSelectedElement('yellow');
-      }
-
-      this.scrollTo(resumeElement, 30); // This works pretty well, but not perfect
-    }
   }
 
   onWheel(event: WheelEvent) {
@@ -1397,25 +1436,121 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
   }
 
-  async promptForPage() {
+  /**
+   * Asks "Go to page" with the prompt text `promptKey` (given totalPages) and returns the page typed (1-based, kept
+   * within 1..totalPages), or null when cancelled or not a number
+   */
+  private async promptForPage(promptKey: string, totalPages: number) {
     const promptConfig = {...this.confirmService.defaultPrompt};
     promptConfig.header = translate('book-reader.go-to-page');
-    promptConfig.content = translate('book-reader.go-to-page-prompt', {totalPages: this.maxPages()});
+    promptConfig.content = translate(`book-reader.${promptKey}`, {totalPages});
     promptConfig.bookReader = true;
 
-    const goToPageNum = await this.confirmService.prompt(undefined, promptConfig);
-
-    if (goToPageNum === null || goToPageNum.trim().length === 0) { return null; }
-    return goToPageNum;
+    const answer = await this.confirmService.prompt(undefined, promptConfig);
+    const page = parseInt(answer?.trim() ?? '', 10);
+    return Number.isNaN(page) ? null : Math.min(Math.max(page, 1), totalPages);
   }
 
+  /**
+   * "Go to page" in what the page label shows: a book page ("Bk page"), a page of this chapter ("Ch page"), or, where
+   * the label can't count (vertical writing), a file of the book. Opened by holding the label, or the Go To key.
+   */
+  async goToPageInLabel() {
+    const book = this.bookPage();
+    if (this.pageLabelMode() === 'book' && book.kind !== 'unsupported') {
+      if (book.kind === 'counting') return;
+      const page = await this.promptForPage('go-to-book-page-prompt', book.total);
+      if (page !== null) this.showBookPage(page);
+      return;
+    }
+
+    const chapter = this.chapterPage();
+    const here = this.filePages();
+    if (chapter.kind === 'page' && here !== null) {
+      const page = await this.promptForPage('go-to-chapter-page-prompt', chapter.total);
+      if (page !== null) this.showFilePage(this.pageNum(), here.current - chapter.page + page);
+      return;
+    }
+
+    await this.goToPage();
+  }
+
+  /** Shows page `bookPage` (1-based) of the whole book: finds its file from the counted pages, then the page in it. */
+  private showBookPage(bookPage: number) {
+    const counts = this.filePageCounts();
+    if (!Array.isArray(counts)) return;
+
+    let pagesLeft = bookPage;
+    for (let file = 0; file < counts.length; file++) {
+      // This file's pages from the reader's own layout, as in bookPage()
+      const pages = file === this.pageNum() ? (this.filePages()?.total ?? counts[file]) : counts[file];
+      if (pagesLeft <= pages) {
+        this.showFilePage(file, pagesLeft);
+        return;
+      }
+      pagesLeft -= pages;
+    }
+  }
+
+  /** Shows page `page` (1-based) of file `file`: scrolls there, or loads the file first and scrolls once it's set up. */
+  private showFilePage(file: number, page: number) {
+    if (file === this.pageNum()) {
+      this.scrollToFilePage(page);
+      return;
+    }
+    this.pendingFilePage = page;
+    this.jumpToPage(file);
+  }
+
+  /** Scrolls the file on screen to its page `page` (1-based): a virtual page, or a screen height in the scroll layout. */
+  private scrollToFilePage(page: number) {
+    if (this.layoutMode() === BookPageLayoutMode.Default) {
+      const reader = this.reader().nativeElement;
+      const contentTop = this.bookContentElemRef().nativeElement.getBoundingClientRect().top
+        - reader.getBoundingClientRect().top + reader.scrollTop;
+      const target = contentTop + (page - 1) * reader.getBoundingClientRect().height;
+      this.scrollService.scrollTo(target, reader, 'auto', () => this.handleScrollEvent());
+      return;
+    }
+
+    this.scrollService.scrollToX((page - 1) * this.measuredPageSize(), this.bookContentElemRef().nativeElement, 'auto',
+      () => this.handleScrollEvent(), {tolerance: 3, timeout: 2000});
+  }
+
+  /** Tap on the page label: switches between "Ch page" and "Bk page" (not after a hold, which opened "Go to page"). */
+  switchPageLabelMode(event: Event) {
+    event.stopPropagation();
+    if (this.isPageLabelLongPress) {
+      this.isPageLabelLongPress = false;
+      return;
+    }
+    this.pageLabelMode.update(mode => mode === 'chapter' ? 'book' : 'chapter');
+    localStorage.setItem(PAGE_LABEL_MODE_KEY, this.pageLabelMode());
+  }
+
+  /** A press on the page label starts: held LONG_PRESS_MS, it opens "Go to page". */
+  startPageLabelPress() {
+    this.isPageLabelLongPress = false;
+    clearTimeout(this.pageLabelPressTimeout);
+    this.pageLabelPressTimeout = setTimeout(() => {
+      this.isPageLabelLongPress = true;
+      void this.goToPageInLabel();
+    }, LONG_PRESS_MS);
+  }
+
+  /** The press on the page label ended (lifted, cancelled, or slid off) before or after it became a hold. */
+  endPageLabelPress() {
+    clearTimeout(this.pageLabelPressTimeout);
+  }
+
+  /** "Go to page" in files of the book: the fallback where the page label can't count, and first/last page keys. */
   async goToPage(pageNum?: number) {
     let page = pageNum;
     if (pageNum === null || pageNum === undefined) {
-      const goToPageNum = await this.promptForPage();
+      const goToPageNum = await this.promptForPage('go-to-page-prompt', this.maxPages());
       if (goToPageNum === null) { return; }
 
-      page = parseInt(goToPageNum.trim(), 10) - 1; // -1 since the UI displays with a +1
+      page = goToPageNum - 1; // -1 since the UI displays with a +1
     }
 
     if (page === undefined || this.pageNum() === page) { return; }
@@ -1683,6 +1818,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   private scrollWithinPage(part?: string | undefined, scrollTop?: number) {
+    if (this.pendingFilePage !== undefined) {
+      const page = this.pendingFilePage;
+      this.pendingFilePage = undefined;
+      this.scroll(() => this.scrollToFilePage(page));
+      return;
+    }
+
     if (part !== undefined && part !== '') {
       this.scroll(() => this.scrollTo(this.readerService.scopeBookReaderXpath(part)));
       return;
@@ -1986,25 +2128,140 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     return [currentVirtualPage, totalVirtualPages, pageSize];
   }
 
-  /** Re-measures the bottom bar's "Ch page 2/10" outside the template: the DOM it reads moves between Angular's checks (NG0100) */
-  private refreshChapterPage() {
-    this.chapterPage.set(this.measureChapterPage());
+  /**
+   * After any scroll or layout change: keeps your place (keepReadingPlace), then re-measures the bottom bar's
+   * "Ch page 2/10" / "Bk page 56/432" outside the template (the DOM it reads moves between Angular's checks: NG0100),
+   * and counts the book's pages again if the layout changed
+   */
+  private keepPlaceAndRefreshPageLabels() {
+    const bookContent = this.bookContentElemRef()?.nativeElement;
+    if (bookContent && this.keepReadingPlace(bookContent)) return; // it scrolled: that scroll's event lands back here
+    const pages = bookContent ? this.laidOutPages(bookContent) : undefined;
+    this.filePages.set(pages ? {current: pages.current, total: pages.total} : null);
+    this.chapterPage.set(bookContent && pages ? this.chapterPageOf(bookContent, pages) : {kind: 'unsupported'});
+    if (bookContent) this.countBookPagesIfStale(bookContent);
+  }
+
+  /**
+   * Keeps your place: a style change may only change which page you're on and how many there are, never what you're
+   * reading. If the layout changed under the remembered place (font, spacing, margin, window),
+   * shows the page holding its character again and returns true. Otherwise, after a move of yours, remembers the first
+   * character on screen as the place. The reader's own scroll back to it is no move of yours: re-reading the place
+   * from there would creep back a little with every change. Kavita used to scroll back to the first ELEMENT on screen
+   * instead: a paragraph or section that began pages earlier (31 pages in Tyrant's Test, one file of ~388000 px).
+   */
+  private keepReadingPlace(bookContent: HTMLElement) {
+    if (this.writingStyle() === WritingStyle.Vertical || this.isLoading() || this.hasDelayedScroll) return false;
+
+    const layoutKey = this.bookLayoutKey(bookContent);
+    const place = this.readingPlace;
+    if (place && place.file === this.pageNum() && place.node.isConnected) {
+      if (place.layoutKey !== layoutKey) {
+        place.layoutKey = layoutKey;
+        place.restoredScroll = this.scrollToCharacter(bookContent, place.node, place.offset);
+        return true;
+      }
+      if (place.restoredScroll !== undefined && Math.abs(this.readingScroll(bookContent) - place.restoredScroll) <= 2) {
+        return false;
+      }
+    }
+
+    const first = this.firstCharacterOnScreen(bookContent);
+    if (first) this.readingPlace = {file: this.pageNum(), layoutKey, ...first};
+    return false;
+  }
+
+  /** How far the file on screen is scrolled: across in the column layouts, down in the scroll layout. */
+  private readingScroll(bookContent: HTMLElement) {
+    return this.layoutMode() === BookPageLayoutMode.Default
+      ? this.reader().nativeElement.scrollTop
+      : bookContent.scrollLeft;
+  }
+
+  /** The box of one character of a text node, as laid out now. */
+  private characterRect(node: Text, offset: number) {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, Math.min(offset + 1, node.length));
+    return range.getBoundingClientRect();
+  }
+
+  /**
+   * The first character on screen: binary searches the file's text nodes, then the characters of one, for the first
+   * that starts at or after the screen's start (left edge in the column layouts, top in the scroll layout): reading
+   * order is document order, so that position only grows.
+   */
+  private firstCharacterOnScreen(bookContent: HTMLElement): {node: Text, offset: number} | undefined {
+    const isColumns = this.layoutMode() !== BookPageLayoutMode.Default;
+    const screenStart = isColumns
+      ? bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft)
+      : this.reader().nativeElement.getBoundingClientRect().top;
+    const isOnOrAfterScreenStart = (node: Text, offset: number) => {
+      const rect = this.characterRect(node, offset);
+      return (isColumns ? rect.left : rect.top) >= screenStart - 1;
+    };
+
+    const texts: Text[] = [];
+    const walker = document.createTreeWalker(bookContent, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node as Text;
+      if (text.data.trim() && !text.parentElement?.closest('style, script')) texts.push(text);
+    }
+    const lastLetter = (node: Text) => node.data.trimEnd().length - 1;
+
+    let low = 0, high = texts.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (isOnOrAfterScreenStart(texts[mid], lastLetter(texts[mid]))) high = mid; else low = mid + 1;
+    }
+    if (low === texts.length) return undefined;
+
+    const node = texts[low];
+    let first = 0, last = lastLetter(node);
+    while (first < last) {
+      const mid = (first + last) >> 1;
+      if (isOnOrAfterScreenStart(node, mid)) last = mid; else first = mid + 1;
+    }
+    while (first < last && !node.data[first].trim()) first++; // white space has no place of its own: the next letter
+    return {node, offset: first};
+  }
+
+  /** Shows the page holding this character; returns the scroll that set. */
+  private scrollToCharacter(bookContent: HTMLElement, node: Text, offset: number) {
+    const rect = this.characterRect(node, offset);
+    if (this.layoutMode() === BookPageLayoutMode.Default) {
+      const reader = this.reader().nativeElement;
+      const target = Math.max(0, Math.round(reader.scrollTop + rect.top - reader.getBoundingClientRect().top));
+      this.scrollService.scrollTo(target, reader, 'auto');
+      return target;
+    }
+
+    const pageSize = this.measuredPageSize();
+    const contentLeft = bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft);
+    // +2px: a letter starting a column sits on its first pixel, which fractional layout can put a hair before it
+    const page = Math.floor((rect.left - contentLeft + bookContent.scrollLeft + 2) / pageSize);
+    const target = page * pageSize;
+    this.scrollService.scrollToX(target, bookContent, 'auto', () => this.handleScrollEvent(), {tolerance: 3, timeout: 2000});
+    return target;
+  }
+
+  /**
+   * The file being read as pages: a virtual page in the column layouts, one screen height in the scroll layout.
+   * Vertical writing isn't measured.
+   */
+  private laidOutPages(bookContent: HTMLElement) {
+    if (this.writingStyle() === WritingStyle.Vertical) return undefined;
+    return this.layoutMode() === BookPageLayoutMode.Default
+      ? this.scrollLayoutPages(bookContent)
+      : this.columnLayoutPages(bookContent);
   }
 
   /**
    * Where the reader is in the chapter being read, for the bottom bar ("Ch page 2/10" = its 2nd of 10 pages).
-   * A page is a virtual page in the column layouts and one screen height in the scroll layout. Chapters are bounded
-   * by the table-of-contents entries that start in this file, and by the file's own first and last page: a chapter
-   * that runs on into the next file is counted to the end of this one, and starts again there.
+   * Chapters are bounded by the table-of-contents entries that start in this file, and by the file's own first and
+   * last page: a chapter that runs on into the next file is counted to the end of this one, and starts again there.
    */
-  private measureChapterPage(): ChapterPage {
-    const bookContent = this.bookContentElemRef()?.nativeElement;
-    if (!bookContent || this.writingStyle() === WritingStyle.Vertical) return {kind: 'unsupported'};
-
-    const pages = this.layoutMode() === BookPageLayoutMode.Default
-      ? this.scrollLayoutPages(bookContent)
-      : this.columnLayoutPages(bookContent);
-    if (pages === undefined) return {kind: 'unsupported'};
+  private chapterPageOf(bookContent: HTMLElement, pages: LaidOutPages): ChapterPage {
     if (pages.total <= 1) return {kind: 'one-page-file'};
 
     const chapterStarts = this.chapterStartPagesInThisFile(bookContent, pages.pageOf);
@@ -2259,9 +2516,6 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     const bookContentElemRef = this.bookContentElemRef();
     if (bookContentElemRef === undefined || !bookContentElemRef.nativeElement) return;
 
-    // Before we apply styles, let's get an element on the screen so we can scroll to it after any shifts
-    const resumeElement: string | null | undefined = this.getFirstVisibleElementXPath();
-
     // Needs to update the image size when reading mode is vertically
     this.updateImageSizes();
 
@@ -2289,9 +2543,30 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
 
 
+    this.applyElementLevelStyles(bookContentElemRef.nativeElement, pageStyles);
+
+    // NOTE: This is called almost always and not just from layout shift
+    if (this.layoutMode() !== BookPageLayoutMode.Default) {
+      this.updateWidthAndHeightCalcs();
+      this.updateImageSizes(); // Re-call this as we will change window width/height again
+
+      requestAnimationFrame(() => this.addEmptyPageIfRequired()); // Try add after layout updated on next frame
+    }
+
+    // A font or margin change moves every page break: bring your place back (keepReadingPlace: the character you were
+    // reading, not the element holding it), and the chapter's and the book's page counts change even where the scroll
+    // doesn't. A pending page scroll (scrollWithinPage, after a page load) is left to finish: keepReadingPlace waits
+    requestAnimationFrame(() => afterFrame(() => this.keepPlaceAndRefreshPageLabels()));
+  }
+
+  /**
+   * Line height and font family go on every top-level element of a file, not on the book content (a book's own CSS
+   * sets them per element). Also used on the hidden copy that counts the book's pages, so it lays out the same.
+   */
+  private applyElementLevelStyles(container: HTMLElement, pageStyles: PageStyle) {
     const individualElementStyles = Object.entries(pageStyles).filter(item => elementLevelStyles.includes(item[0]));
-    for(let i = 0; i < bookContentElemRef.nativeElement.children.length; i++) {
-      const elem = bookContentElemRef.nativeElement.children.item(i);
+    for(let i = 0; i < container.children.length; i++) {
+      const elem = container.children.item(i);
       if (elem?.tagName === 'STYLE') continue;
 
       individualElementStyles.forEach(item => {
@@ -2303,27 +2578,105 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         this.renderer.setStyle(elem, item[0], item[1], RendererStyleFlags2.Important);
       });
     }
+  }
 
-    // After layout shifts, we need to refocus the scroll bar
-    // NOTE: THis is called almost always and not just from layout shift
-    if (this.layoutMode() !== BookPageLayoutMode.Default && resumeElement !== null && resumeElement !== undefined) {
-      this.updateWidthAndHeightCalcs();
-      this.updateImageSizes(); // Re-call this as we will change window width/height again
+  /** Counts the book's pages again when something a file's page count depends on has changed (bookLayoutKey). */
+  private countBookPagesIfStale(bookContent: HTMLElement) {
+    if (this.isLoading() || this.maxPages() <= 0 || this.writingStyle() === WritingStyle.Vertical) return;
 
-      requestAnimationFrame(() => {
-        this.addEmptyPageIfRequired(); // Try add after layout updated on next frame
+    const layoutKey = this.bookLayoutKey(bookContent);
+    if (layoutKey === this.bookPageCount.layoutKey) return;
 
-        // When the user switches pages, there may be a pending scroll that moves to the start or end of the page
-        // For example, `this.scrollWithinPage(...)` might be triggered when the user presses the prev/next page button
-        // So, we don't need to do another page scroll here
-        if (!this.hasDelayedScroll) {
-          this.scrollTo(resumeElement);
-        }
-      });
+    this.bookPageCount.layoutKey = layoutKey;
+    const generation = ++this.bookPageCount.generation;
+    const counted = this.bookPageCount.countsByLayout.get(layoutKey);
+    if (counted) {
+      this.filePageCounts.set(counted);
+      return;
     }
 
-    // A font or margin change moves every page break: the chapter's page count changes even where the scroll doesn't
-    requestAnimationFrame(() => afterFrame(() => this.refreshChapterPage()));
+    this.filePageCounts.set('counting');
+    this.countBookPages(bookContent, layoutKey, generation)
+      .catch(err => {
+        console.error('Counting the book\'s pages failed', err);
+        if (generation === this.bookPageCount.generation) this.filePageCounts.set('failed');
+      });
+  }
+
+  /** Everything a file's page count depends on: a change in any of them means counting the book again. */
+  private bookLayoutKey(bookContent: HTMLElement) {
+    const box = bookContent.getBoundingClientRect();
+    const style = getComputedStyle(bookContent);
+    const screenHeight = this.reader().nativeElement.getBoundingClientRect().height;
+    return [this.chapterId, this.layoutMode(), Math.round(box.width), Math.round(screenHeight),
+      style.fontSize, style.columnWidth, style.maxHeight, JSON.stringify(this.pageStyles())].join('|');
+  }
+
+  /**
+   * Counts the pages of every file of the book the way the reader would lay them out now: each file in turn in a
+   * hidden copy of the book content (same classes, same parent, so the same CSS), then its virtual pages, or screen
+   * heights in the scroll layout. ~1-3 s for a 34-file novel, most of it fetching the files (once per book).
+   */
+  private async countBookPages(bookContent: HTMLElement, layoutKey: string, generation: number) {
+    const chapterId = this.chapterId;
+    const files = await this.bookFilesHtml(chapterId);
+    if (generation !== this.bookPageCount.generation || !bookContent.parentElement) return;
+
+    const copy = bookContent.cloneNode(false) as HTMLElement;
+    copy.setAttribute('aria-hidden', 'true');
+    // Absolute positioning frees the width (a copy grew to 7992px and counted 5x the pages): pin it to the reader's
+    Object.assign(copy.style, {
+      position: 'absolute', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none',
+      width: `${bookContent.getBoundingClientRect().width}px`,
+    });
+    bookContent.parentElement.appendChild(copy);
+
+    const counts: number[] = [];
+    try {
+      for (const html of files) {
+        if (generation !== this.bookPageCount.generation) return;
+        counts.push(await this.pagesOfFile(copy, html));
+      }
+    } finally {
+      copy.remove();
+    }
+
+    this.bookPageCount.countsByLayout.set(layoutKey, counts);
+    if (generation === this.bookPageCount.generation) this.filePageCounts.set(counts);
+  }
+
+  /** One file's page count, laid out in the hidden copy of the book content. */
+  private async pagesOfFile(copy: HTMLElement, html: string) {
+    if (this.checkSingleImagePage(html)) return 1; // the reader shows it whole, centered on one page
+
+    copy.innerHTML = html;
+    this.applyElementLevelStyles(copy, this.pageStyles());
+
+    const images = Array.from(copy.querySelectorAll('img')).filter(img => !img.complete);
+    if (images.length > 0) {
+      await Promise.race([
+        Promise.all(images.map(img => new Promise(resolve => { img.onload = img.onerror = resolve; }))),
+        new Promise(resolve => setTimeout(resolve, IMAGE_WAIT_MS)),
+      ]);
+    }
+
+    if (this.layoutMode() === BookPageLayoutMode.Default) {
+      const screenHeight = this.reader().nativeElement.getBoundingClientRect().height;
+      return Math.max(1, Math.ceil(copy.getBoundingClientRect().height / screenHeight));
+    }
+    return Math.max(1, Math.ceil(copy.scrollWidth / this.measuredPageSize()));
+  }
+
+  /** Every file of the book's HTML, fetched together, once per book. */
+  private bookFilesHtml(chapterId: number) {
+    if (this.bookFiles?.chapterId !== chapterId) {
+      const files = Array.from({length: this.maxPages()},
+        (_, file) => firstValueFrom(this.bookService.getBookPage(chapterId, file)));
+      const html = Promise.all(files);
+      html.catch(() => this.bookFiles = undefined); // a failed fetch is tried again by the next count
+      this.bookFiles = {chapterId, html};
+    }
+    return this.bookFiles.html;
   }
 
   /**

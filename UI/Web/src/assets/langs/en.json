@@ -1562,6 +1562,11 @@
 
         "page-num-label": "Page {{page}}",
         "chapter-page-label": "Ch page {{page}}/{{total}}",
+        "book-page-label": "Bk page {{page}}/{{total}}",
+        "book-page-counting-label": "Bk page …",
+        "page-label-title": "Tap to switch chapter / book pages, hold to go to a page",
+        "go-to-book-page-prompt": "There are {{totalPages}} pages in this book. Which page do you want to go to?",
+        "go-to-chapter-page-prompt": "There are {{totalPages}} pages in this chapter. Which page do you want to go to?",
         "completion-label": "{{percent}} complete",
 
         "force-selected-one-column": "Layout mode switched to One Column due to insufficient space to render Two Columns",
