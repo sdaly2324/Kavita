@@ -94,6 +94,11 @@ interface HistoryPoint {
 
 type Container = {left: number, right: number, top: number, bottom: number, width: number, height: number};
 
+/** The bottom bar's place in the chapter: page N of M, nothing for a one-page file, or the file count where it can't tell */
+type ChapterPage = {kind: 'page', page: number, total: number} | {kind: 'one-page-file'} | {kind: 'unsupported'};
+/** The file being read, as pages: the one on screen, how many, and which one an element is on (all 1-based) */
+type LaidOutPages = {current: number, total: number, pageOf: (elem: Element) => number};
+
 const TOP_OFFSET = -(50 + 10) * 1.5; // px the sticky header takes up // TODO: Do I need this or can I change it with new fixed top height
 
 const COLUMN_GAP = 20; // px
@@ -209,6 +214,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    * This must be here as we need access to it for scroll anchors
    */
   chapters: Array<BookChapterItem> = [];
+  /**
+   * The bottom bar's place in the chapter ("Ch page 2/10"), measured after every page load, page turn and scroll
+   */
+  chapterPage = signal<ChapterPage>({kind: 'unsupported'});
   /**
    * Current Page
    */
@@ -781,6 +790,14 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         takeUntilDestroyed(this.destroyRef))
       .subscribe();
 
+    // The column layouts page by scrolling the book content, not the reader, and the reader scrolls it on its own
+    // too (back to your place after a font change): keep the bottom bar's "Ch page 2/10" current through those
+    fromEvent(this.bookContentElemRef().nativeElement, 'scroll')
+      .pipe(
+        debounceTime(100),
+        takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.refreshChapterPage());
+
     const mouseMove$ = fromEvent<MouseEvent>(this.bookContainerElemRef().nativeElement, 'mousemove');
     const touchMove$ = fromEvent<TouchEvent>(this.bookContainerElemRef().nativeElement, 'touchmove');
 
@@ -894,6 +911,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (xpath !== null && xpath !== undefined) {
       this.lastSeenScrollPartPath = xpath; // Keep this scoped so we can appropriately handle before saving
     }
+
+    this.refreshChapterPage();
 
     if (this.lastSeenScrollPartPath !== '' && !bypassSave) {
       this.saveProgress();
@@ -1366,8 +1385,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
           return;
         }
 
-        this.setPageNum(page);
-        this.loadPage(partValue);
+        this.jumpToPage(page, partValue);
       });
     });
   }
@@ -1408,8 +1426,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       page = 0;
     }
 
-    this.pageNum.set(page);
-    this.loadPage();
+    this.jumpToPage(page);
   }
 
   loadPage(part?: string | undefined, scrollTop?: number | undefined) {
@@ -1755,14 +1772,24 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (!this.adhocPageHistory.isEmpty()) {
       const page = this.adhocPageHistory.pop();
       if (page !== undefined) {
-        this.setPageNum(page.page);
-        this.loadPage(page.scrollPart);
+        this.jumpToPage(page.page, page.scrollPart);
       }
     }
   }
 
   setPageNum(pageNum: number) {
     this.pageNum.set(Math.max(Math.min(pageNum, this.maxPages()), 0));
+  }
+
+  /**
+   * Opens a page by jumping to it (table of contents, go-to-page, a link, a bookmark, back), not by paging: at its
+   * start, or at `part`. The paging direction is reset first: scrollWithinPage() lands a backward page turn on the
+   * previous file's LAST page, and a jump made after any backward turn used to open its chapter there too.
+   */
+  private jumpToPage(pageNum: number, part?: string) {
+    this.pagingDirection = PAGING_DIRECTION.FORWARD;
+    this.setPageNum(pageNum);
+    this.loadPage(part);
   }
 
   /**
@@ -1957,6 +1984,73 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
 
     return [currentVirtualPage, totalVirtualPages, pageSize];
+  }
+
+  /** Re-measures the bottom bar's "Ch page 2/10" outside the template: the DOM it reads moves between Angular's checks (NG0100) */
+  private refreshChapterPage() {
+    this.chapterPage.set(this.measureChapterPage());
+  }
+
+  /**
+   * Where the reader is in the chapter being read, for the bottom bar ("Ch page 2/10" = its 2nd of 10 pages).
+   * A page is a virtual page in the column layouts and one screen height in the scroll layout. Chapters are bounded
+   * by the table-of-contents entries that start in this file, and by the file's own first and last page: a chapter
+   * that runs on into the next file is counted to the end of this one, and starts again there.
+   */
+  private measureChapterPage(): ChapterPage {
+    const bookContent = this.bookContentElemRef()?.nativeElement;
+    if (!bookContent || this.writingStyle() === WritingStyle.Vertical) return {kind: 'unsupported'};
+
+    const pages = this.layoutMode() === BookPageLayoutMode.Default
+      ? this.scrollLayoutPages(bookContent)
+      : this.columnLayoutPages(bookContent);
+    if (pages === undefined) return {kind: 'unsupported'};
+    if (pages.total <= 1) return {kind: 'one-page-file'};
+
+    const chapterStarts = this.chapterStartPagesInThisFile(bookContent, pages.pageOf);
+    // A chapter starting partway down the page on screen is the one being read: it owns that page
+    const firstPage = Math.max(1, ...chapterStarts.filter(page => page <= pages.current));
+    const nextChapterPage = Math.min(pages.total + 1, ...chapterStarts.filter(page => page > pages.current));
+
+    return {kind: 'page', page: pages.current - firstPage + 1, total: nextChapterPage - firstPage};
+  }
+
+  /** Pages of this file in a column layout: the reader's own virtual pages; an element's page from its x offset. */
+  private columnLayoutPages(bookContent: HTMLElement): LaidOutPages | undefined {
+    const [current, total, pageSize] = this.getVirtualPage();
+    if (pageSize <= 0) return undefined;
+
+    const contentLeft = bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft);
+    // +2px: an element starting a column sits on its first pixel, which fractional layout can put a hair before it
+    const pageOf = (elem: Element) =>
+      Math.floor((elem.getBoundingClientRect().left - contentLeft + bookContent.scrollLeft + 2) / pageSize) + 1;
+    return {current, total, pageOf};
+  }
+
+  /** Pages of this file in the scroll layout: screen heights of the book content; an element's page from its y offset. */
+  private scrollLayoutPages(bookContent: HTMLElement): LaidOutPages | undefined {
+    const screen = this.reader().nativeElement.getBoundingClientRect();
+    const content = bookContent.getBoundingClientRect();
+    if (screen.height <= 0 || content.height <= 0) return undefined;
+
+    const pageAt = (y: number) => Math.floor((y - content.top) / screen.height) + 1;
+    return {
+      current: Math.max(1, pageAt(screen.top + 1)),
+      total: Math.max(1, Math.ceil(content.height / screen.height)),
+      pageOf: (elem: Element) => pageAt(elem.getBoundingClientRect().top + 2),
+    };
+  }
+
+  /** The page of every table-of-contents entry (any nesting level) whose anchor is in the file being read. */
+  private chapterStartPagesInThisFile(bookContent: HTMLElement, pageOf: (elem: Element) => number) {
+    const allEntries = (items: BookChapterItem[]): BookChapterItem[] =>
+      items.flatMap(item => [item, ...allEntries(item.children ?? [])]);
+
+    return allEntries(this.chapters)
+      .filter(entry => entry.page === this.pageNum() && entry.part)
+      .map(entry => bookContent.querySelector(`[id="${CSS.escape(entry.part)}"], [name="${CSS.escape(entry.part)}"]`))
+      .filter((elem): elem is Element => elem !== null)
+      .map(pageOf);
   }
 
   private getScrollOffsetAndTotalScroll() {
@@ -2227,6 +2321,9 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         }
       });
     }
+
+    // A font or margin change moves every page break: the chapter's page count changes even where the scroll doesn't
+    requestAnimationFrame(() => afterFrame(() => this.refreshChapterPage()));
   }
 
   /**
@@ -2605,9 +2702,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       if (res === null) return;
 
       if (action === 'loadPage') {
-        this.setPageNum(res.page);
         if (res.xPath != null) {
-          this.loadPage(res.xPath);
+          this.jumpToPage(res.page, res.xPath);
+        } else {
+          this.setPageNum(res.page);
         }
         return;
       } else if (action === 'removeBookmark') {
@@ -2616,8 +2714,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }, (res: LoadPageEvent) => {
         if (res === null) return;
 
-        this.setPageNum(res.pageNumber);
-        this.loadPage(res.part);
+        this.jumpToPage(res.pageNumber, res.part);
     });
   }
 
@@ -2639,8 +2736,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.epubMenuService.openViewTocDrawer(this.chapterId, this.pageNum(), (res: LoadPageEvent | null) => {
       if (res === null) return;
 
-      this.setPageNum(res.pageNumber);
-      this.loadPage(res.part);
+      this.jumpToPage(res.pageNumber, res.part);
     });
   }
 

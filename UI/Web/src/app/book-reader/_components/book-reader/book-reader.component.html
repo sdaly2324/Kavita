@@ -148,9 +148,21 @@
 
         <div class="d-flex mt-2 justify-content-center">
           @if(!isLoading()) {
+            @let chapter = chapterPage();
             <span class="me-1">
-              <a class="btn-link" style="width: 100%" href="javascript:void(0);" (click)="goToPage()" [title]="t('go-to-page')">
-                {{t('page-num-label', {page: virtualizedPageNum() + 1})}}</a> / {{virtualizedMaxPages()}}
+              @switch (chapter.kind) {
+                @case ('page') {
+                  <a class="btn-link" style="width: 100%" href="javascript:void(0);" (click)="goToPage()" [title]="t('go-to-page')">
+                    {{t('chapter-page-label', {page: chapter.page, total: chapter.total})}}</a>
+                }
+                @case ('one-page-file') {
+                  <!-- a title page or epigraph: "Ch page 1/1" would be noise -->
+                }
+                @default {
+                  <a class="btn-link" style="width: 100%" href="javascript:void(0);" (click)="goToPage()" [title]="t('go-to-page')">
+                    {{t('page-num-label', {page: virtualizedPageNum() + 1})}}</a> / {{virtualizedMaxPages()}}
+                }
+              }
             </span>
 
             <div class="d-none d-sm-block">
