@@ -150,13 +150,21 @@
           @if(!isLoading()) {
             @let chapter = chapterPage();
             @let book = bookPage();
-            <!-- tap: "Ch page" <-> "Bk page"; hold: go to a page in what it shows -->
+            @let toc = tocChapter();
+            <!-- tap: "Ch page" -> "Bk page" -> "Ch 3/23"; hold: go to a page (or chapter) in what it shows -->
             <span class="me-1 page-label" role="button" tabindex="0" [title]="t('page-label-title')"
                   (click)="switchPageLabelMode($event)" (keydown.enter)="switchPageLabelMode($event)"
                   (pointerdown)="startPageLabelPress()" (pointerup)="endPageLabelPress()"
                   (pointercancel)="endPageLabelPress()" (pointerleave)="endPageLabelPress()"
                   (contextmenu)="$event.preventDefault()">
-              @if (pageLabelMode() === 'book' && book.kind !== 'unsupported') {
+              @if (shownPageLabelMode() === 'chapter-number' && toc.kind !== 'none') {
+                @if (toc.kind === 'chapter') {
+                  {{t('toc-chapter-label', {number: toc.number, total: toc.total})}}
+                } @else {
+                  <!-- outside the numbered chapters: the section's own title ("Prologue") -->
+                  <span class="toc-section-label">{{toc.title}}</span>
+                }
+              } @else if (shownPageLabelMode() === 'book' && book.kind !== 'unsupported') {
                 @if (book.kind === 'page') {
                   {{t('book-page-label', {page: book.page, total: book.total})}}
                 } @else {

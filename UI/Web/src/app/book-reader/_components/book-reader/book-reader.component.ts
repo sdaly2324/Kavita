@@ -70,6 +70,7 @@ import {UtilityService} from "../../../shared/_services/utility.service";
 import {LibraryService} from "../../../_services/library.service";
 import {ThemeService} from "../../../_services/theme.service";
 import {BookChapterItem} from "../../_models/book-chapter-item";
+import {TocSection, tocSections} from "../../_models/toc-section";
 import {LibraryType} from "../../../_models/library/library";
 import {PAGING_DIRECTION} from "../../../manga-reader/_models/reader-enums";
 import {BookPageLayoutMode} from "../../../_models/readers/book-page-layout-mode";
@@ -107,8 +108,16 @@ type FilePageCounts = number[] | 'counting' | 'failed';
  * move, the layout it was read in, and the scroll the reader set when it last brought it back
  */
 type ReadingPlace = {file: number, node: Text, offset: number, layoutKey: string, restoredScroll?: number};
-/** Which place the bottom bar shows ("Ch page" or "Bk page"); tapping it switches */
-type PageLabelMode = 'chapter' | 'book';
+/**
+ * The bottom bar's chapter in the book's own numbering ("Ch 3/23": Chapter 3 of 23 in the book being read, or of the
+ * book inside an omnibus), the title of a section outside the numbered chapters ("Prologue"), or nothing to show
+ */
+type TocChapter =
+  {kind: 'chapter', number: number, total: number, run: number} | {kind: 'section', title: string, run: number} | {kind: 'none'};
+/** Which place the bottom bar shows ("Ch page", "Bk page" or "Ch 3/23"); tapping it switches */
+type PageLabelMode = 'chapter' | 'book' | 'chapter-number';
+/** The page label modes in the order a tap goes through them */
+const PAGE_LABEL_MODES: PageLabelMode[] = ['chapter', 'book', 'chapter-number'];
 
 /** Stored per device: the page label mode last picked */
 const PAGE_LABEL_MODE_KEY = 'kavita-book-reader-page-label-mode';
@@ -245,9 +254,27 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    */
   filePageCounts = signal<FilePageCounts>('counting');
   /**
-   * Whether the bottom bar shows "Ch page" or "Bk page", per device
+   * Whether the bottom bar shows "Ch page", "Bk page" or "Ch 3/23", as last picked on this device
    */
-  pageLabelMode = signal<PageLabelMode>(localStorage.getItem(PAGE_LABEL_MODE_KEY) === 'book' ? 'book' : 'chapter');
+  pageLabelMode = signal<PageLabelMode>(
+    PAGE_LABEL_MODES.find(mode => mode === localStorage.getItem(PAGE_LABEL_MODE_KEY)) ?? 'chapter');
+  /**
+   * The book's table-of-contents entries in reading order, with the chapter number each title gives
+   */
+  tocSectionList = signal<TocSection[]>([]);
+  /**
+   * Whether the book numbers its chapters: a book that doesn't ("PARSIVAL", "GAWAIN") has no "Ch 3/23" mode
+   */
+  hasNumberedChapters = computed(() => this.tocSectionList().some(section => section.chapterNumber !== null));
+  /**
+   * The mode the bottom bar shows: the one picked, but "Ch page" in a book with no numbered chapters
+   */
+  shownPageLabelMode = computed<PageLabelMode>(() =>
+    this.pageLabelMode() === 'chapter-number' && !this.hasNumberedChapters() ? 'chapter' : this.pageLabelMode());
+  /**
+   * The bottom bar's chapter in the book's own numbering ("Ch 3/23"), measured with chapterPage
+   */
+  tocChapter = signal<TocChapter>({kind: 'none'});
   /**
    * The bottom bar's place in the whole book ("Bk page 56/432"): the pages of every earlier file, plus this file's
    */
@@ -1175,6 +1202,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.chapter = chapter;
     this.volumeId = chapter.volumeId;
     this.chapters = chapters;
+    this.tocSectionList.set(tocSections(chapters));
     this.maxPages.set(chapter.pages);
     this.setPageNum(progress.pageNum);
     this.cdRef.markForCheck();
@@ -1437,12 +1465,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   /**
-   * Asks "Go to page" with the prompt text `promptKey` (given totalPages) and returns the page typed (1-based, kept
-   * within 1..totalPages), or null when cancelled or not a number
+   * Asks "Go to page" (or the header `headerKey`) with the prompt text `promptKey` (given totalPages) and returns the
+   * number typed (1-based, kept within 1..totalPages), or null when cancelled or not a number
    */
-  private async promptForPage(promptKey: string, totalPages: number) {
+  private async promptForPage(promptKey: string, totalPages: number, headerKey = 'go-to-page') {
     const promptConfig = {...this.confirmService.defaultPrompt};
-    promptConfig.header = translate('book-reader.go-to-page');
+    promptConfig.header = translate(`book-reader.${headerKey}`);
     promptConfig.content = translate(`book-reader.${promptKey}`, {totalPages});
     promptConfig.bookReader = true;
 
@@ -1452,12 +1480,19 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   /**
-   * "Go to page" in what the page label shows: a book page ("Bk page"), a page of this chapter ("Ch page"), or, where
-   * the label can't count (vertical writing), a file of the book. Opened by holding the label, or the Go To key.
+   * "Go to" in what the page label shows: a chapter of the book ("Ch 3/23"), a book page ("Bk page"), a page of this
+   * chapter ("Ch page"), or, where the label can't count (vertical writing), a file of the book. Opened by holding the
+   * label, or the Go To key.
    */
   async goToPageInLabel() {
+    const tocChapter = this.tocChapter();
+    if (this.shownPageLabelMode() === 'chapter-number' && tocChapter.kind !== 'none') {
+      await this.goToTocChapter(tocChapter.run);
+      return;
+    }
+
     const book = this.bookPage();
-    if (this.pageLabelMode() === 'book' && book.kind !== 'unsupported') {
+    if (this.shownPageLabelMode() === 'book' && book.kind !== 'unsupported') {
       if (book.kind === 'counting') return;
       const page = await this.promptForPage('go-to-book-page-prompt', book.total);
       if (page !== null) this.showBookPage(page);
@@ -1473,6 +1508,21 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
 
     await this.goToPage();
+  }
+
+  /**
+   * "Go to chapter" among the numbered chapters of run `run` (the book, or the book inside an omnibus being read):
+   * opens the chapter typed at its start, as its table-of-contents entry does
+   */
+  private async goToTocChapter(run: number) {
+    const chapters = this.tocSectionList().filter(section => section.run === run && section.chapterNumber !== null);
+    if (chapters.length === 0) return;
+
+    const number = await this.promptForPage('go-to-toc-chapter-prompt', chapters[0].runTotal, 'go-to-chapter');
+    if (number === null) return;
+    // The chapter with that number, or the first one after it where the book skips a number
+    const chapter = chapters.find(section => section.chapterNumber! >= number) ?? chapters[chapters.length - 1];
+    this.jumpToPage(chapter.file, chapter.part === '' ? '' : `id("${chapter.part}")`);
   }
 
   /** Shows page `bookPage` (1-based) of the whole book: finds its file from the counted pages, then the page in it. */
@@ -1517,18 +1567,23 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       () => this.handleScrollEvent(), {tolerance: 3, timeout: 2000});
   }
 
-  /** Tap on the page label: switches between "Ch page" and "Bk page" (not after a hold, which opened "Go to page"). */
+  /**
+   * Tap on the page label: "Ch page" -> "Bk page" -> "Ch 3/23" -> "Ch page", skipping "Ch 3/23" in a book with no
+   * numbered chapters (not after a hold, which opened "Go to")
+   */
   switchPageLabelMode(event: Event) {
     event.stopPropagation();
     if (this.isPageLabelLongPress) {
       this.isPageLabelLongPress = false;
       return;
     }
-    this.pageLabelMode.update(mode => mode === 'chapter' ? 'book' : 'chapter');
-    localStorage.setItem(PAGE_LABEL_MODE_KEY, this.pageLabelMode());
+    const modes = PAGE_LABEL_MODES.filter(mode => mode !== 'chapter-number' || this.hasNumberedChapters());
+    const next = modes[(modes.indexOf(this.shownPageLabelMode()) + 1) % modes.length];
+    this.pageLabelMode.set(next);
+    localStorage.setItem(PAGE_LABEL_MODE_KEY, next);
   }
 
-  /** A press on the page label starts: held LONG_PRESS_MS, it opens "Go to page". */
+  /** A press on the page label starts: held LONG_PRESS_MS, it opens "Go to page" ("Go to chapter" in "Ch 3/23"). */
   startPageLabelPress() {
     this.isPageLabelLongPress = false;
     clearTimeout(this.pageLabelPressTimeout);
@@ -2139,6 +2194,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     const pages = bookContent ? this.laidOutPages(bookContent) : undefined;
     this.filePages.set(pages ? {current: pages.current, total: pages.total} : null);
     this.chapterPage.set(bookContent && pages ? this.chapterPageOf(bookContent, pages) : {kind: 'unsupported'});
+    this.tocChapter.set(bookContent && pages ? this.tocChapterOf(bookContent, pages) : {kind: 'none'});
     if (bookContent) this.countBookPagesIfStale(bookContent);
   }
 
@@ -2270,6 +2326,35 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     const nextChapterPage = Math.min(pages.total + 1, ...chapterStarts.filter(page => page > pages.current));
 
     return {kind: 'page', page: pages.current - firstPage + 1, total: nextChapterPage - firstPage};
+  }
+
+  /**
+   * The table-of-contents entry being read, for the bottom bar's "Ch 3/23": the last entry that starts at or before the
+   * page on screen (earlier files, then this file's entries by the page their anchor lays out on; at one spot, the
+   * later entry: "Chapter 1" over the "Part One" heading above it). A numbered chapter shows its number, any other
+   * entry its title.
+   */
+  private tocChapterOf(bookContent: HTMLElement, pages: LaidOutPages): TocChapter {
+    const file = this.pageNum();
+    let reading: {section: TocSection, file: number, page: number} | undefined;
+    for (const section of this.tocSectionList()) {
+      if (section.file > file) continue;
+      const anchor = section.file === file && section.part !== ''
+        ? bookContent.querySelector(`[id="${CSS.escape(section.part)}"], [name="${CSS.escape(section.part)}"]`)
+        : null;
+      // An entry of an earlier file, or one with no anchor here, starts on its file's first page
+      const page = anchor ? pages.pageOf(anchor) : 1;
+      if (section.file === file && page > pages.current) continue;
+      if (!reading || section.file > reading.file || (section.file === reading.file && page >= reading.page)) {
+        reading = {section, file: section.file, page};
+      }
+    }
+
+    if (!reading) return {kind: 'none'};
+    const {section} = reading;
+    return section.chapterNumber !== null
+      ? {kind: 'chapter', number: section.chapterNumber, total: section.runTotal, run: section.run}
+      : {kind: 'section', title: section.title, run: section.run};
   }
 
   /** Pages of this file in a column layout: the reader's own virtual pages; an element's page from its x offset. */
