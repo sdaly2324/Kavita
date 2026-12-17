@@ -2249,9 +2249,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    */
   private firstCharacterOnScreen(bookContent: HTMLElement): {node: Text, offset: number} | undefined {
     const isColumns = this.layoutMode() !== BookPageLayoutMode.Default;
-    const screenStart = isColumns
-      ? bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft)
-      : this.reader().nativeElement.getBoundingClientRect().top;
+    const screenStart = this.screenStart(bookContent);
     const isOnOrAfterScreenStart = (node: Text, offset: number) => {
       const rect = this.characterRect(node, offset);
       return (isColumns ? rect.left : rect.top) >= screenStart - 1;
@@ -2280,6 +2278,71 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
     while (first < last && !node.data[first].trim()) first++; // white space has no place of its own: the next letter
     return {node, offset: first};
+  }
+
+  /** Where the screen starts: its left edge in the column layouts (content padding skipped), its top in scroll. */
+  private screenStart(bookContent: HTMLElement) {
+    return this.layoutMode() !== BookPageLayoutMode.Default
+      ? bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft)
+      : this.reader().nativeElement.getBoundingClientRect().top;
+  }
+
+  /** The offset of a text node's first letter (white space before it skipped). */
+  private firstLetter(node: Text) {
+    return Math.max(0, node.data.search(/\S/));
+  }
+
+  /** Whether a character is on the screen now (not on an earlier or later page / above or below it). */
+  private isOnScreen(node: Text, offset: number, bookContent: HTMLElement) {
+    const rect = this.characterRect(node, offset);
+    const isColumns = this.layoutMode() !== BookPageLayoutMode.Default;
+    const start = this.screenStart(bookContent);
+    const size = isColumns ? this.measuredPageSize() : this.reader().nativeElement.getBoundingClientRect().height;
+    const position = isColumns ? rect.left : rect.top;
+    return position >= start - 1 && position < start + size;
+  }
+
+  /** Whether an element starts before the screen does (on an earlier page / above it). */
+  private startsBeforeScreen(element: Element, bookContent: HTMLElement) {
+    const rect = element.getBoundingClientRect();
+    const start = this.layoutMode() !== BookPageLayoutMode.Default ? rect.left : rect.top;
+    return start < this.screenStart(bookContent) - 1;
+  }
+
+  /**
+   * The text on screen as an XPath to its text node, for a book whose story is bare text between empty blocks
+   * ("<p> </p>Chapter Two<p> </p>"): the empty blocks have no text, so no element on screen qualified (the text's own
+   * parent is the file's container, which is skipped) and the place saved stayed wherever it was - reopening went
+   * back to the top of the file. Only when no element was found or the one found starts before the screen, and the
+   * first text on screen sits loose beside block elements; any other book keeps its element.
+   */
+  private looseTextXPath(element: Element | null, bookContent: HTMLElement): string | undefined {
+    if (element && !this.startsBeforeScreen(element, bookContent)) return undefined;
+    const first = this.firstCharacterOnScreen(bookContent);
+    const parent = first?.node.parentElement;
+    if (!first || !parent || !bookContent.contains(parent)) return undefined;
+    const besideBlocks = Array.from(parent.children).some(child => !getComputedStyle(child).display.includes('inline'));
+    if (!besideBlocks) return undefined;
+    const texts = Array.from(parent.childNodes).filter(node => node.nodeType === Node.TEXT_NODE) as Text[];
+    let index = texts.indexOf(first.node);
+    // A text node that began on an earlier page and runs onto this one would reopen there (one page back with every
+    // reopen): take the next one that begins on screen - unless this one fills the whole page
+    if (first.offset > this.firstLetter(first.node)) {
+      const next = texts.findIndex((node, i) => i > index && node.data.trim() !== '');
+      if (next !== -1 && this.isOnScreen(texts[next], this.firstLetter(texts[next]), bookContent)) index = next;
+    }
+    return `${this.readerService.getXPathTo(parent)}/text()[${index + 1}]`;
+  }
+
+  /** The text node an XPath ending in /text()[n] names (looseTextXPath), or null for any other path. */
+  private textNodeFromXPath(path: string): Text | null {
+    if (!/\/text\(\)\[\d+\]$/.test(path)) return null;
+    try {
+      const node = document.evaluate(path, document, null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
+      return node?.nodeType === Node.TEXT_NODE ? node as Text : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Shows the page holding this character; returns the scroll that set. */
@@ -2467,8 +2530,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
     intersectingEntries.sort((a, b) => this.sortElementsForLayout(a, b));
 
-    if (intersectingEntries.length > 0) {
-      const element = this.findTopLevelElement(intersectingEntries[0], intersectingEntries[1], bookContentElement);
+    const element = intersectingEntries.length > 0
+      ? this.findTopLevelElement(intersectingEntries[0], intersectingEntries[1], bookContentElement)
+      : null;
+    const looseText = this.looseTextXPath(element, bookContentElement);
+    if (looseText) return looseText;
+
+    if (element) {
       let path = this.readerService.getXPathTo(element);
       if (path === '') return;
 
@@ -2849,6 +2917,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   scrollTo(partSelector: string, timeout: number = 0) {
+    const text = this.textNodeFromXPath(partSelector);
+    if (text) { // a place in a bare-text book (looseTextXPath): the page holding the text's first letter
+      afterFrame(() => this.scrollToCharacter(this.bookContentElemRef().nativeElement, text, this.firstLetter(text)));
+      return;
+    }
+
     const element = this.getElementFromXPath(partSelector) as HTMLElement;
 
     if (element === null) {
