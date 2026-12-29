@@ -2355,10 +2355,26 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       return target;
     }
 
+    return this.scrollToPageAt(bookContent, rect.left);
+  }
+
+  /**
+   * Shows the page an element begins on (column layouts), from that page's edge: lining the element itself up with the
+   * screen (scrollIntoView) shifted the whole page left by the element's indent. The middle of its first box, not its
+   * left side, names the page: a hanging indent or a negative margin can start left of the page.
+   */
+  private scrollToElementPage(bookContent: HTMLElement, element: HTMLElement) {
+    const rect = element.getClientRects()[0];
+    if (!rect) return; // not laid out (display: none): it is on no page
+    this.scrollToPageAt(bookContent, rect.left + Math.min(rect.width, this.measuredPageSize()) / 2);
+  }
+
+  /** Shows the page (column layouts) that holds a point `left` px across the window; returns the scroll that set. */
+  private scrollToPageAt(bookContent: HTMLElement, left: number) {
     const pageSize = this.measuredPageSize();
     const contentLeft = bookContent.getBoundingClientRect().left + parseFloat(getComputedStyle(bookContent).paddingLeft);
     // +2px: a letter starting a column sits on its first pixel, which fractional layout can put a hair before it
-    const page = Math.floor((rect.left - contentLeft + bookContent.scrollLeft + 2) / pageSize);
+    const page = Math.floor((left - contentLeft + bookContent.scrollLeft + 2) / pageSize);
     const target = page * pageSize;
     this.scrollService.scrollToX(target, bookContent, 'auto', () => this.handleScrollEvent(), {tolerance: 3, timeout: 2000});
     return target;
@@ -2935,6 +2951,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
     const layout = this.layoutMode();
     const writingStyle = this.writingStyle();
+
+    if (layout !== BookPageLayoutMode.Default && writingStyle === WritingStyle.Horizontal) {
+      afterFrame(() => this.scrollToElementPage(this.bookContentElemRef().nativeElement, element));
+      return;
+    }
 
     if (layout !== BookPageLayoutMode.Default) {
       afterFrame(() => {
